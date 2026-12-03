@@ -1,7 +1,7 @@
 substitutions:
   _REGION: us-central1
   _SERVICE_NAME: jsc-pms
-  _IMAGE: us-central1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/jsc/jsc-pms
+  _IMAGE: us-central1-docker.pkg.dev/cvbox-149515/cloud-run-source-deploy/jsc/jsc-pms
   _MAX_INSTANCES: "3"
   _RUN_SERVICE_ACCOUNT: 682196777394-compute@developer.gserviceaccount.com
   _DATABASE_SECRET: jsc-pms-database-url
