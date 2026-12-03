@@ -1,4 +1,4 @@
-import { NIGERIAN_BANKS } from '../../../../constants/banks';
+import { NIGERIAN_BANKS } from './bank-catalog.constants';
 
 export const BANK_SORT_CODES: Record<string, string> = {
   'access bank': '044',
