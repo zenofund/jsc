@@ -94,6 +94,9 @@ npm run start:dev
 # Production mode
 npm run start:prod
 
+# Google Cloud Buildpacks production entry point
+npm start
+
 # Debug mode
 npm run start:debug
 ```
