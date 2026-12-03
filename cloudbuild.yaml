@@ -95,6 +95,17 @@ steps:
       - --update-secrets=DATABASE_URL=${_DATABASE_SECRET}:latest
       - --update-env-vars=REPORT_EXPORT_BUCKET=${_EXPORT_BUCKET}
 
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    entrypoint: gcloud
+    args:
+      - run
+      - services
+      - update-traffic
+      - ${_SERVICE_NAME}
+      - --to-latest
+      - --region=${_REGION}
+      - --project=$PROJECT_ID
+
 images:
   - ${_IMAGE}:$SHORT_SHA
 
