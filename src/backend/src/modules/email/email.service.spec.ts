@@ -57,6 +57,11 @@ describe('EmailService', () => {
       subject: 'Payroll approval required: Batch & 1',
       html: expect.stringContaining('&lt;Approver&gt;'),
     }));
+    const sentEmail = resend.emails.send.mock.calls[0][0];
+    expect(sentEmail.html).toContain('role="presentation"');
+    expect(sentEmail.html).toContain('PAYROLL BATCH');
+    expect(sentEmail.html).toContain('2: Finance');
+    expect(sentEmail.html).toContain('href="https://app.example.test/login"');
     expect(databaseService.query).toHaveBeenCalledWith(
       expect.stringContaining("'payroll_approval'"),
       expect.arrayContaining(['approver@example.test']),

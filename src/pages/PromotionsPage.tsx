@@ -244,7 +244,7 @@ export function PromotionsPage() {
     try {
       const [promotionsData, staffResponse] = await Promise.all([
         getAllPromotions(),
-        staffAPI.getAllStaff({ fetchAll: true, limit: 1000 }),
+        staffAPI.getAllStaff({ fetchAll: true, limit: 100 }),
       ]);
       const rawStaffData = Array.isArray(staffResponse) ? staffResponse : (staffResponse.data || []);
       

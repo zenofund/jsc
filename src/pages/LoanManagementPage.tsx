@@ -128,7 +128,7 @@ export function LoanManagementPage() {
         loanApplicationAPI.getAll(),
         loanTypeAPI.getAll(),
         disbursementAPI.getAll(),
-        staffAPI.getAllStaff({ fetchAll: true, limit: 1000 }),
+        staffAPI.getAllStaff({ fetchAll: true, limit: 100 }),
       ]);
       setStats(overview);
       setLoanApplications(apps);

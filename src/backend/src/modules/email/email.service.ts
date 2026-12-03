@@ -105,16 +105,72 @@ export class EmailService {
     };
     const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (character) => entities[character]);
     const loginUrl = `${frontendUrl.replace(/\/+$/, '')}/login`;
+    const safeLoginUrl = escapeHtml(loginUrl);
 
     return `
 <!DOCTYPE html>
-<html>
-<body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
-  <h1 style="color: #008000;">Payroll approval required</h1>
-  <p>Hello ${escapeHtml(name)},</p>
-  <p>Payroll batch <strong>${escapeHtml(batchName)}</strong> requires your approval.</p>
-  <p>Stage ${stage}: ${escapeHtml(stageName)}</p>
-  <p><a href="${escapeHtml(loginUrl)}">Sign in to review the payroll batch</a></p>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Payroll approval required</title>
+</head>
+<body style="margin:0; padding:0; background-color:#f3f4f6; font-family:Arial, Helvetica, sans-serif; color:#17211b;">
+  <div style="display:none; max-height:0; overflow:hidden; opacity:0;">
+    ${escapeHtml(batchName)} is waiting for your review at approval stage ${stage}: ${escapeHtml(stageName)}.
+  </div>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f3f4f6; padding:32px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%; max-width:600px; background-color:#ffffff; border:1px solid #e5e7eb; border-radius:12px; overflow:hidden;">
+          <tr>
+            <td style="padding:22px 32px; background-color:#008000;">
+              <p style="margin:0; color:#ffffff; font-size:16px; font-weight:700; letter-spacing:0.3px;">JSC Payroll</p>
+              <p style="margin:5px 0 0; color:#e7f5e7; font-size:12px;">APPROVAL NOTIFICATION</p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:32px;">
+              <p style="margin:0 0 10px; color:#008000; font-size:12px; font-weight:700; letter-spacing:1px;">ACTION REQUIRED</p>
+              <h1 style="margin:0 0 16px; color:#17211b; font-size:24px; line-height:1.3;">Payroll approval needed</h1>
+              <p style="margin:0 0 22px; color:#4b5563; font-size:15px; line-height:1.6;">Hello ${escapeHtml(name)}, a payroll batch is waiting for your review.</p>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 24px; background-color:#f8faf8; border:1px solid #e5e7eb; border-radius:8px;">
+                <tr>
+                  <td style="padding:16px 18px 8px; color:#6b7280; font-size:11px; font-weight:700; letter-spacing:0.7px;">PAYROLL BATCH</td>
+                </tr>
+                <tr>
+                  <td style="padding:0 18px 16px; color:#17211b; font-size:16px; font-weight:700;">${escapeHtml(batchName)}</td>
+                </tr>
+                <tr>
+                  <td style="padding:12px 18px; border-top:1px solid #e5e7eb;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                      <tr>
+                        <td style="color:#6b7280; font-size:13px;">Approval stage</td>
+                        <td align="right" style="color:#166534; font-size:13px; font-weight:700;">${stage}: ${escapeHtml(stageName)}</td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+              <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 20px;">
+                <tr>
+                  <td align="center" bgcolor="#008000" style="border-radius:6px;">
+                    <a href="${safeLoginUrl}" style="display:inline-block; padding:13px 22px; border:1px solid #008000; border-radius:6px; color:#ffffff; font-size:14px; font-weight:700; text-decoration:none;">Sign in to review</a>
+                  </td>
+                </tr>
+              </table>
+              <p style="margin:0; color:#6b7280; font-size:13px; line-height:1.6;">Sign in to the JSC Payroll system to review this batch and record your decision. If the button doesn't work, use this link:<br><a href="${safeLoginUrl}" style="color:#006600; word-break:break-all;">${safeLoginUrl}</a></p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:18px 32px; border-top:1px solid #e5e7eb; color:#6b7280; font-size:12px; line-height:1.5;">
+              This notification was sent because you are an approver for this payroll stage.
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
 </body>
 </html>`.trim();
   }

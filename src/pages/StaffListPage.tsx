@@ -499,7 +499,7 @@ export function StaffListPage() {
       return;
     }
     try {
-      const response = await staffAPI.getAllStaff({ fetchAll: true, limit: 500 });
+      const response = await staffAPI.getAllStaff({ fetchAll: true, limit: 100 });
       // Handle paginated response format from backend
       const rawData = Array.isArray(response) ? response : (response.data || []);
       

@@ -183,7 +183,7 @@ export function CooperativeManagementPage() {
       }
 
       // Load all staff for member registration (fetch all pages, not first page only)
-      const response = await staffAPI.getAllStaff({ fetchAll: true, limit: 1000 });
+      const response = await staffAPI.getAllStaff({ fetchAll: true, limit: 100 });
       const rawData = Array.isArray(response) ? response : (response.data || []);
       
       // Map flat data to nested structure if needed
