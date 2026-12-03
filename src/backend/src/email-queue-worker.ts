@@ -1,5 +1,5 @@
 import { NestFactory } from '@nestjs/core';
-import { EmailQueueService, PayrollCompletionEmailJob } from './modules/email/email-queue.service';
+import { EmailQueueService } from './modules/email/email-queue.service';
 import { EmailService } from './modules/email/email.service';
 import { EmailQueueWorkerModule } from './modules/email/email-queue-worker.module';
 
@@ -9,6 +9,10 @@ async function processQueue() {
   });
 
   try {
+    if (!process.env.RESEND_API_KEY || !process.env.RESEND_FROM_EMAIL) {
+      throw new Error('RESEND_API_KEY and RESEND_FROM_EMAIL must be configured before running the email worker.');
+    }
+
     const queue = app.get(EmailQueueService);
     const emailService = app.get(EmailService);
     const maxJobsPerRun = 20;
@@ -18,27 +22,19 @@ async function processQueue() {
       const jobs = await queue.claimBatch(Math.min(10, maxJobsPerRun - processedJobs));
       if (jobs.length === 0) break;
 
-      for (const job of jobs as PayrollCompletionEmailJob[]) {
-        const { toName, batchName, month, year, frontendUrl } = job.payload;
-        const sent = await emailService.sendPayrollCompletionEmail(
-          job.recipient_email,
-          toName,
-          batchName,
-          month,
-          year,
-          frontendUrl,
-        );
+      for (const job of jobs) {
+        const sent = await emailService.sendPayrollApprovalEmail(job);
 
         if (sent) {
           await queue.markSent(job.id);
         } else {
-          await queue.markFailed(job.id, job.attempts, job.max_attempts, 'SMTP send failed.');
+          await queue.markFailed(job.id, job.attempts, job.max_attempts, 'Resend send failed.');
         }
         processedJobs += 1;
       }
     }
 
-    console.log(`Processed ${processedJobs} payroll email queue item(s).`);
+    console.log(`Processed ${processedJobs} payroll approval email queue item(s).`);
   } finally {
     await app.close();
   }

@@ -35,7 +35,7 @@ import { CooperativeReportsPage } from './pages/CooperativeReportsPage';
 import { CooperativeManagementPage } from './pages/CooperativeManagementPage';
 import CustomReportBuilderPage from './pages/CustomReportBuilderPage';
 import ReportsListPage from './pages/ReportsListPage';
-import { SmtpSettingsPage } from './pages/SmtpSettingsPage';
+import { EmailDeliveryPage } from './pages/EmailDeliveryPage';
 import { TaxConfigurationPage } from './pages/admin/TaxConfigurationPage';
 import { ChangePasswordPage } from './pages/ChangePasswordPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -93,7 +93,7 @@ function AppContent() {
 
 function AuthenticatedAppContent({ user }: { user: any }) {
   const { settings, loanManagementEnabled, cooperativeManagementEnabled } = useSystemSettings();
-  const [currentView, setCurrentView] = useState<'dashboard' | 'coop-dashboard' | 'hr-dashboard' | 'cashier-dashboard' | 'staff' | 'staff-portal' | 'staff-request-status' | 'staff-requests' | 'payroll' | 'promotions' | 'arrears' | 'approvals' | 'payslips' | 'reports' | 'setup' | 'admin' | 'loan-management' | 'department-management' | 'staff-allowances' | 'staff-adjustment-approvals' | 'leave-management' | 'bank-payments' | 'notifications' | 'cooperative-reports' | 'cooperative-management' | 'custom-report-builder' | 'reports-list' | 'smtp-settings' | 'change-password' | 'audit-log' | 'tax-configuration'>('dashboard');
+  const [currentView, setCurrentView] = useState<'dashboard' | 'coop-dashboard' | 'hr-dashboard' | 'cashier-dashboard' | 'staff' | 'staff-portal' | 'staff-request-status' | 'staff-requests' | 'payroll' | 'promotions' | 'arrears' | 'approvals' | 'payslips' | 'reports' | 'setup' | 'admin' | 'loan-management' | 'department-management' | 'staff-allowances' | 'staff-adjustment-approvals' | 'leave-management' | 'bank-payments' | 'notifications' | 'cooperative-reports' | 'cooperative-management' | 'custom-report-builder' | 'reports-list' | 'email-delivery' | 'change-password' | 'audit-log' | 'tax-configuration'>('dashboard');
   const [geoFenceBanner, setGeoFenceBanner] = useState<string | null>(null);
 
   const normalizeRole = (role: any) => {
@@ -241,7 +241,7 @@ function AuthenticatedAppContent({ user }: { user: any }) {
       {currentView === 'cooperative-management' && isCoopManager && cooperativeManagementEnabled && <CooperativeManagementPage />}
       {currentView === 'custom-report-builder' && <CustomReportBuilderPage />}
       {currentView === 'reports-list' && <ReportsListPage />}
-      {currentView === 'smtp-settings' && <SmtpSettingsPage />}
+      {currentView === 'email-delivery' && <EmailDeliveryPage />}
       {currentView === 'tax-configuration' && <TaxConfigurationPage />}
       {currentView === 'change-password' && <ChangePasswordPage />}
         </>

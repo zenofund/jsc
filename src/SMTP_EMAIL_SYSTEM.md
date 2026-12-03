@@ -1,5 +1,7 @@
 # 📧 SMTP Email System - Complete Implementation
 
+> **Retired:** SMTP delivery and its configuration endpoints are disabled. The current backend sends only payroll approval-stage notifications through Resend, capped at 100 attempts per rolling 24 hours. See `backend/README.md`.
+
 ## ✅ **What's Been Added**
 
 A complete, production-ready SMTP email system for the JSC Payroll Management System with:

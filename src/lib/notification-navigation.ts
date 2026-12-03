@@ -50,7 +50,7 @@ const viewAliases = new Map<string, string>([
   ['/custom-report-builder', 'custom-report-builder'],
   ['/report-builder', 'custom-report-builder'],
   ['/reports-list', 'reports-list'],
-  ['/smtp-settings', 'smtp-settings'],
+  ['/email-delivery', 'email-delivery'],
   ['/change-password', 'change-password'],
   ['/audit-log', 'audit-log'],
   ['/audit', 'audit-log'],

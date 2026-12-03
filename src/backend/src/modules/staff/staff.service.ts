@@ -1,6 +1,5 @@
 import { Injectable, NotFoundException, BadRequestException, Logger, UnauthorizedException } from '@nestjs/common';
 import { DatabaseService } from '@common/database/database.service';
-import { EmailService } from '@modules/email/email.service';
 import { SalaryLookupService } from '@modules/salary-structures/salary-lookup.service';
 import { AuditService } from '@modules/audit/audit.service';
 import { CreateStaffDto, BulkCreateStaffDto } from './dto/create-staff.dto';
@@ -21,7 +20,6 @@ export class StaffService {
 
   constructor(
     private databaseService: DatabaseService,
-    private emailService: EmailService,
     private salaryLookupService: SalaryLookupService,
     private auditService: AuditService,
     private notificationsService: NotificationsService,
@@ -360,14 +358,6 @@ export class StaffService {
        RETURNING id, email, full_name, role`,
       [normalizedEmail, passwordHash, fullName, staffId],
     );
-
-    // Send welcome email with credentials
-    try {
-      await this.emailService.sendWelcomeEmail(normalizedEmail, fullName, defaultPassword);
-      this.logger.log(`Welcome email sent to ${normalizedEmail}`);
-    } catch (error) {
-      this.logger.error(`Failed to send welcome email: ${error.message}`);
-    }
 
     this.logger.log(`User account created automatically for staff ${staffId} with default password`);
     return user;
@@ -1602,7 +1592,7 @@ export class StaffService {
   }
 
   /**
-   * Create user account for staff member and send welcome email
+   * Create a user account for a staff member
    */
   async createUserAccount(staffId: string, role: string, userId: string) {
     const staff = await this.findOne(staffId);
@@ -1640,23 +1630,10 @@ export class StaffService {
       ],
     );
 
-    // Send welcome email
-    try {
-      await this.emailService.sendWelcomeEmail(
-        normalizedEmail,
-        `${staff.first_name} ${staff.last_name}`,
-        tempPassword,
-      );
-      this.logger.log(`Welcome email sent to ${normalizedEmail}`);
-    } catch (error) {
-      this.logger.error(`Failed to send welcome email: ${error.message}`);
-      // Don't fail the user creation if email fails
-    }
-
     this.logger.log(`User account created for staff ${staffId} with role ${role}`);
     return {
       user,
-      tempPassword, // Return temp password for admin to share manually if email fails
+      tempPassword,
     };
   }
 

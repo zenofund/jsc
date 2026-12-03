@@ -5,6 +5,9 @@
   "author": "JSC IT Department",
   "private": true,
   "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "prebuild": "rimraf dist",
     "build": "nest build",
@@ -61,12 +64,12 @@
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
     "dotenv": "^16.3.1",
-    "nodemailer": "^6.9.7",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
     "passport-local": "^1.0.0",
     "pg": "^8.11.3",
     "reflect-metadata": "^0.1.14",
+    "resend": "^6.41.0",
     "rimraf": "^5.0.5",
     "rxjs": "^7.8.1",
     "socket.io": "^4.8.3",
@@ -80,8 +83,7 @@
     "@types/bcrypt": "^5.0.2",
     "@types/express": "^4.17.21",
     "@types/jest": "^29.5.11",
-    "@types/node": "^20.10.6",
-    "@types/nodemailer": "^6.4.14",
+    "@types/node": "^22.20.7",
     "@types/passport-jwt": "^4.0.0",
     "@types/passport-local": "^1.0.38",
     "@types/pg": "^8.10.9",

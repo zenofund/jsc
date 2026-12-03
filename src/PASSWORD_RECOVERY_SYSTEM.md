@@ -1,5 +1,7 @@
 # 🔐 Password Recovery System - Complete Implementation
 
+> **Current limitation:** Email-based password reset delivery is disabled. Users must contact an administrator to regain access; no reset email is sent.
+
 ## ✅ **What's Been Added**
 
 A complete, secure password recovery system for the JSC Payroll Management System with:

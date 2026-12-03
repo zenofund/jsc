@@ -8,6 +8,7 @@ substitutions:
   _EXPORT_BUCKET: jsc-pms-report-exports
   _MIGRATION_JOB: jsc-pms-migrate
   _EMAIL_WORKER_JOB: jsc-pms-email-worker
+  _RESEND_API_SECRET: resend-api-key
 
 steps:
   - name: gcr.io/cloud-builders/docker
@@ -70,14 +71,14 @@ steps:
       - --service-account=${_RUN_SERVICE_ACCOUNT}
       - --command=node
       - --args=dist/email-queue-worker.js
-      - --set-secrets=DATABASE_URL=${_DATABASE_SECRET}:latest
+      - --set-secrets=DATABASE_URL=${_DATABASE_SECRET}:latest,RESEND_API_KEY=${_RESEND_API_SECRET}:latest
       - --max-retries=0
       - --task-timeout=900s
       - --tasks=1
       - --parallelism=1
       - --cpu=1
       - --memory=512Mi
-      - --set-env-vars=NODE_ENV=production,DB_POOL_MAX=2
+      - --update-env-vars=NODE_ENV=production,DB_POOL_MAX=2
 
   - name: gcr.io/google.com/cloudsdktool/cloud-sdk
     entrypoint: gcloud

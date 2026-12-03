@@ -266,7 +266,7 @@ export function Layout({ children }: LayoutProps) {
         { name: 'Policy Administration', icon: Settings, view: 'admin', roles: ['policy_admin'] },
         { name: 'System Admin', icon: Settings, view: 'admin', roles: ['super_admin'] },
         { name: 'Tax Configuration', icon: DollarSign, view: 'tax-configuration', roles: ['policy_admin'] },
-        { name: 'SMTP Settings', icon: Mail, view: 'smtp-settings', roles: ['super_admin'] },
+        { name: 'Resend Email Delivery', icon: Mail, view: 'email-delivery', roles: ['super_admin'] },
         { name: 'Audit Log', icon: FileText, view: 'audit-log', roles: ['super_admin'] },
       ],
     },

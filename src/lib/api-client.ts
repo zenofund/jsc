@@ -2017,30 +2017,9 @@ export const workflowAPI = {
 };
 
 // ============================================
-// EMAIL / SMTP SETTINGS API
+// EMAIL DELIVERY API
 // ============================================
 export const emailAPI = {
-  async getSmtpSettings() {
-    return makeApiRequest('/email/smtp-settings', { method: 'GET' });
-  },
-  async createSmtpSettings(payload: any) {
-    return makeApiRequest('/email/smtp-settings', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  },
-  async updateSmtpSettings(id: string, payload: any) {
-    return makeApiRequest(`/email/smtp-settings/${id}`, {
-      method: 'PUT',
-      body: JSON.stringify(payload),
-    });
-  },
-  async testSmtpSettings(payload: any) {
-    return makeApiRequest('/email/smtp-settings/test', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  },
   async getEmailStats() {
     return makeApiRequest('/email/logs/stats', { method: 'GET' });
   },

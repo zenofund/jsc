@@ -1,7 +1,6 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
 import { DatabaseService } from '@common/database/database.service';
 import { AuditService } from '@modules/audit/audit.service';
-import { EmailService } from '@modules/email/email.service';
 import { JwtService } from '@nestjs/jwt';
 import { AuthService } from './auth.service';
 
@@ -22,9 +21,15 @@ describe('AuthService Super Admin permission boundaries', () => {
     authService = new AuthService(
       databaseService as unknown as DatabaseService,
       {} as JwtService,
-      {} as EmailService,
       {} as AuditService,
     );
+  });
+
+  it('does not imply password-reset email delivery is available', async () => {
+    await expect(authService.requestPasswordReset('user@example.test')).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+    expect(databaseService.queryOne).not.toHaveBeenCalled();
   });
 
   it('rejects policy-level permissions assigned to the current Super Admin account', async () => {

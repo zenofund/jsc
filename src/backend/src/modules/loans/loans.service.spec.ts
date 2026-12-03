@@ -2,7 +2,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { LoansService } from './loans.service';
 import { DatabaseService } from '../../common/database/database.service';
-import { EmailService } from '../email/email.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AuditService } from '@modules/audit/audit.service';
 
@@ -20,10 +19,6 @@ describe('LoansService', () => {
             queryOne: jest.fn(),
             query: jest.fn(),
           },
-        },
-        {
-          provide: EmailService,
-          useValue: {},
         },
         {
           provide: NotificationsService,

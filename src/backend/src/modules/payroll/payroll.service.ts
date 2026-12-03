@@ -1607,6 +1607,18 @@ export class PayrollService {
            WHERE id = $1`,
           [batchId],
         );
+
+        const firstStage = workflow.find((stage) => stage.stage === 1);
+        if (firstStage) {
+          await this.emailQueueService.enqueuePayrollApprovalEmails(
+            batchId,
+            batch.batch_number,
+            firstStage.stage,
+            firstStage.name,
+            approvalRoleAliases(firstStage.role),
+            client,
+          );
+        }
       });
     } catch (err: any) {
       this.logger.error(`Failed to create workflow approvals: ${err?.message}`);
@@ -1780,7 +1792,11 @@ export class PayrollService {
         } else if (action === 'approved') {
           // Check if there is a next stage
           const nextStageResult = await client.query(
-            'SELECT stage FROM workflow_approvals WHERE payroll_batch_id = $1 AND stage > $2 ORDER BY stage ASC LIMIT 1',
+            `SELECT stage, stage_name, approver_role
+             FROM workflow_approvals
+             WHERE payroll_batch_id = $1 AND stage > $2
+             ORDER BY stage ASC
+             LIMIT 1`,
             [batchId, currentStage],
           );
 
@@ -1801,6 +1817,14 @@ export class PayrollService {
                SET current_approval_stage = $2, status = 'pending_review', updated_at = NOW()
                WHERE id = $1`,
               [batchId, nextStage.stage],
+            );
+            await this.emailQueueService.enqueuePayrollApprovalEmails(
+              batchId,
+              batch.batch_number,
+              Number(nextStage.stage),
+              nextStage.stage_name,
+              approvalRoleAliases(nextStage.approver_role),
+              client,
             );
             this.logger.log(`Moved to next stage: ${nextStage.stage}`);
           }
@@ -1986,12 +2010,10 @@ export class PayrollService {
         [userId, batchId],
       );
 
-      const emailJobsQueued = await this.emailQueueService.enqueuePayrollCompletionEmails(batchId, client);
-      return { ...loanResults, emailJobsQueued };
+      return loanResults;
     });
 
     this.logger.log(`Batch ${batchId} locked by user ${userId}`);
-    this.logger.log(`Queued ${loanPostingResult.emailJobsQueued} payroll completion emails for batch ${batchId}`);
 
     // Trigger webhook for external systems
     this.triggerPayrollCompletedWebhook(batchId);

@@ -1,5 +1,7 @@
 # SMTP Email System - Quick Setup Guide
 
+> **Retired:** Do not follow this SMTP setup guide. The backend now sends only payroll approval-stage notifications through Resend, capped at 100 attempts per rolling 24 hours. See `README.md`.
+
 ## 🚀 Quick Start (5 Minutes)
 
 ### 1. Run Database Migration

@@ -1,4 +1,4 @@
-FROM node:20-slim AS build
+FROM node:22-slim AS build
 
 WORKDIR /app
 COPY package*.json ./
@@ -7,7 +7,7 @@ RUN npm ci
 COPY . .
 RUN npm run build && npm run build:worker && npm prune --omit=dev
 
-FROM node:20-slim
+FROM node:22-slim
 
 ENV NODE_ENV=production
 WORKDIR /app

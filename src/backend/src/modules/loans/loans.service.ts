@@ -1,6 +1,5 @@
 import { Injectable, NotFoundException, BadRequestException, ForbiddenException, Logger } from '@nestjs/common';
 import { DatabaseService } from '@common/database/database.service';
-import { EmailService } from '@modules/email/email.service';
 import { NotificationsService } from '@modules/notifications/notifications.service';
 import { NotificationType, NotificationCategory, NotificationPriority } from '@modules/notifications/dto/notification.dto';
 import { AuditService } from '@modules/audit/audit.service';
@@ -30,7 +29,6 @@ export class LoansService {
 
   constructor(
     private databaseService: DatabaseService,
-    private emailService: EmailService,
     private notificationsService: NotificationsService,
     private auditService: AuditService,
   ) {}

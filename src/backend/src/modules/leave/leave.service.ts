@@ -1,6 +1,5 @@
 import { Injectable, NotFoundException, BadRequestException, Logger, Inject, forwardRef } from '@nestjs/common';
 import { DatabaseService } from '@common/database/database.service';
-import { EmailService } from '@modules/email/email.service';
 import { AuditService } from '@modules/audit/audit.service';
 import { AuditAction } from '@modules/audit/dto/audit.dto';
 import { CreateLeaveTypeDto, CreateLeaveRequestDto, ApproveLeaveDto, LeaveStatus } from './dto/leave.dto';
@@ -14,7 +13,6 @@ export class LeaveService {
 
   constructor(
     private databaseService: DatabaseService,
-    private emailService: EmailService,
     private auditService: AuditService,
     private notificationsService: NotificationsService,
     @Inject(forwardRef(() => WorkflowService))
@@ -436,23 +434,6 @@ export class LeaveService {
       [request.number_of_days, request.staff_id, request.leave_type_id, currentYear],
     );
 
-    // Send email notification
-    if (request.email) {
-      try {
-        await this.emailService.sendLeaveNotificationEmail(
-          request.email,
-          `${request.first_name} ${request.last_name}`,
-          request.leave_type_name,
-          'approved',
-          new Date(request.start_date).toLocaleDateString(),
-          new Date(request.end_date).toLocaleDateString(),
-        );
-        this.logger.log(`Leave approval email sent to ${request.email}`);
-      } catch (error) {
-        this.logger.error(`Failed to send leave approval email: ${error.message}`);
-      }
-    }
-
     // Send in-app notification
     try {
       await this.notificationsService.create({
@@ -501,23 +482,6 @@ export class LeaveService {
       WHERE id = $3 RETURNING *`,
       [remarks, userId, id],
     );
-
-    // Send email notification
-    if (request.email) {
-      try {
-        await this.emailService.sendLeaveNotificationEmail(
-          request.email,
-          `${request.first_name} ${request.last_name}`,
-          request.leave_type_name,
-          'rejected',
-          new Date(request.start_date).toLocaleDateString(),
-          new Date(request.end_date).toLocaleDateString(),
-        );
-        this.logger.log(`Leave rejection email sent to ${request.email}`);
-      } catch (error) {
-        this.logger.error(`Failed to send leave rejection email: ${error.message}`);
-      }
-    }
 
     // Send in-app notification
     try {

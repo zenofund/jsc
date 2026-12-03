@@ -1,7 +1,6 @@
-import { Injectable, UnauthorizedException, Logger, BadRequestException, NotFoundException, InternalServerErrorException, ForbiddenException } from '@nestjs/common';
+import { Injectable, UnauthorizedException, Logger, BadRequestException, NotFoundException, InternalServerErrorException, ForbiddenException, ServiceUnavailableException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { DatabaseService } from '@common/database/database.service';
-import { EmailService } from '@modules/email/email.service';
 import { AuditService } from '@modules/audit/audit.service';
 import { AuditAction } from '@modules/audit/dto/audit.dto';
 import * as bcrypt from 'bcrypt';
@@ -19,7 +18,6 @@ export class AuthService {
   constructor(
     private databaseService: DatabaseService,
     private jwtService: JwtService,
-    private emailService: EmailService,
     private auditService: AuditService,
   ) {}
 
@@ -870,65 +868,10 @@ export class AuthService {
   }
 
   /**
-   * Request password reset - Generate reset token and send email
+   * Password reset email delivery is disabled; users must contact an administrator.
    */
-  async requestPasswordReset(email: string) {
-    const normalizedEmail = this.normalizeEmail(email);
-    if (!normalizedEmail) {
-      return {
-        message: 'If your email is registered, you will receive password reset instructions',
-      };
-    }
-
-    const user = await this.databaseService.queryOne(
-      'SELECT id, email, full_name FROM users WHERE email = $1 AND status = $2',
-      [normalizedEmail, 'active'],
-    );
-
-    // Always return success to prevent email enumeration attacks
-    if (!user) {
-      this.logger.warn(`Password reset requested for non-existent email: ${normalizedEmail}`);
-      return {
-        message: 'If your email is registered, you will receive password reset instructions',
-      };
-    }
-
-    // Generate secure random token
-    const resetToken = crypto.randomBytes(32).toString('hex');
-    const tokenHash = crypto.createHash('sha256').update(resetToken).digest('hex');
-    
-    // Token expires in 1 hour
-    const expiresAt = new Date();
-    expiresAt.setHours(expiresAt.getHours() + 1);
-
-    // Store hashed token in database
-    await this.databaseService.query(
-      `INSERT INTO password_reset_tokens (user_id, token_hash, expires_at, created_at)
-       VALUES ($1, $2, $3, NOW())
-       ON CONFLICT (user_id) 
-       DO UPDATE SET token_hash = $2, expires_at = $3, created_at = NOW(), used_at = NULL`,
-      [user.id, tokenHash, expiresAt],
-    );
-
-    // In production, send email with reset link
-    // For now, log the token (in production, this should be in an email)
-    const resetLink = `${process.env.FRONTEND_URL || 'http://localhost:5173'}/reset-password?token=${resetToken}`;
-    
-    this.logger.log(`Password reset requested for ${normalizedEmail}`);
-    this.logger.log(`Reset link (DEVELOPMENT ONLY - should be emailed): ${resetLink}`);
-
-    // Send email with reset link
-    await this.emailService.sendPasswordResetEmail(user.email, user.full_name, resetLink);
-
-    return {
-      message: 'If your email is registered, you will receive password reset instructions',
-      // In development, return the token for testing
-      ...(process.env.NODE_ENV === 'development' && { 
-        resetToken,
-        resetLink,
-        note: 'Token included for development testing only'
-      }),
-    };
+  async requestPasswordReset(_email: string) {
+    throw new ServiceUnavailableException('Email-based password reset is disabled. Contact an administrator.');
   }
 
   /**

@@ -1,5 +1,7 @@
 # ✅ Complete Email Integrations - JSC Payroll System
 
+> **Historical documentation:** These email integrations have been disabled. Current email delivery is limited to payroll approval stages through Resend, with a 100-attempt rolling 24-hour limit. See `backend/README.md`.
+
 ## 🎉 All Email Notifications Are Now Live!
 
 Every major workflow in the JSC Payroll Management System now sends automated email notifications.

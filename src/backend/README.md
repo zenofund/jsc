@@ -202,7 +202,8 @@ The backend uses your live Neon Postgres database with 26 tables:
 | `ENABLE_SWAGGER` | Enable Swagger in production (disabled by default) | true |
 | `REPORT_EXPORT_BUCKET` | Private Cloud Storage bucket used for report exports | `jsc-pms-report-exports` |
 | `FRONTEND_URL` | Frontend origin used in email links | `https://your-frontend.example` |
-| `SMTP_ENCRYPTION_KEY` | Key used to decrypt stored SMTP credentials | Secret Manager reference |
+| `RESEND_API_KEY` | Resend API key used by the payroll approval email worker | Secret Manager reference |
+| `RESEND_FROM_EMAIL` | Verified Resend sender, e.g. `JSC Payroll <payroll@your-verified-domain.com>` | Cloud Run Job environment |
 
 ### **Swagger Configuration**
 
@@ -219,9 +220,13 @@ Includes:
 
 Application startup does not run schema migrations. Cloud Build runs `scripts/db-migrate.js` as a dedicated Cloud Run Job before updating the API service. Run `npm run db:migrate` explicitly for local development.
 
-The build produces a separate `dist/email-queue-worker.js` entry point. Payroll completion messages are stored in PostgreSQL and claimed by the worker with a lease and retry schedule. A Cloud Scheduler job invokes the worker Cloud Run Job once per minute; its dedicated identity has `roles/run.invoker` on that job.
+The email worker sends only payroll approval-stage notifications through the Resend SDK. Payslip, leave, welcome, and password-reset emails are disabled. The worker reserves a maximum of 100 email attempts in any rolling 24-hour window across all instances; failed attempts also consume a reservation to prevent retries from exceeding Resend's free-tier limit. Configure `RESEND_API_KEY` in Secret Manager and set `RESEND_FROM_EMAIL` to a sender on a verified Resend domain before enabling the email Scheduler.
 
-Set `REPORT_EXPORT_BUCKET` to a private bucket and grant the API runtime service account object create/read access. The worker Job must use the same `DATABASE_URL`, `SMTP_ENCRYPTION_KEY`, and `FRONTEND_URL` configuration as the API service so it can decrypt SMTP settings and create valid email links.
+The build produces a separate `dist/email-queue-worker.js` entry point. Approval-stage messages are queued transactionally with stage changes and claimed by the worker with a lease and retry schedule. The Cloud Scheduler job invokes the worker Cloud Run Job once per minute; leave it paused until Resend credentials and the verified sender are configured. Its dedicated identity has `roles/run.invoker` on that job.
+
+Store the Resend API key as the `resend-api-key` Secret Manager secret and grant the worker's runtime service account `roles/secretmanager.secretAccessor` on that secret. Set `RESEND_FROM_EMAIL` on the worker Job to a sender on a verified Resend domain. Do not put the API key in source control or Cloud Build substitutions.
+
+Set `REPORT_EXPORT_BUCKET` to a private bucket and grant the API runtime service account object create/read access. The worker Job must use the same `DATABASE_URL` and `FRONTEND_URL` configuration as the API service.
 
 ---
 

@@ -1,4 +1,4 @@
-import { EmailQueueService, PayrollCompletionEmailJob } from './email-queue.service';
+import { EmailQueueService, PayrollApprovalEmailJob } from './email-queue.service';
 
 describe('EmailQueueService', () => {
   const databaseService = {
@@ -16,42 +16,75 @@ describe('EmailQueueService', () => {
     service = new EmailQueueService(databaseService as any, configService as any);
   });
 
-  it('enqueues completion emails within the caller transaction and returns the inserted count', async () => {
+  it('queues approval emails only for the target stage roles within the caller transaction', async () => {
     const client = {
       query: jest.fn().mockResolvedValue({ rows: [{ count: '2' }] }),
     };
 
-    await expect(service.enqueuePayrollCompletionEmails('batch-id', client)).resolves.toBe(2);
+    await expect(
+      service.enqueuePayrollApprovalEmails('batch-id', 'P-1', 2, 'Finance', ['cpo'], client),
+    ).resolves.toBe(2);
 
     expect(client.query).toHaveBeenCalledWith(
-      expect.stringContaining('ON CONFLICT DO NOTHING'),
-      ['batch-id', 'https://frontend.example'],
+      expect.stringContaining("'payroll_approval'"),
+      ['batch-id', 'P-1', 2, 'Finance', ['cpo'], 'https://frontend.example'],
     );
+    expect(client.query.mock.calls[0][0]).toContain('ON CONFLICT DO NOTHING');
     expect(databaseService.queryOne).not.toHaveBeenCalled();
   });
 
-  it('claims only a bounded batch under row locks and returns the claimed jobs', async () => {
-    const jobs: PayrollCompletionEmailJob[] = [
+  it('reserves no more than the remaining rolling 24-hour allowance', async () => {
+    const jobs: PayrollApprovalEmailJob[] = [
       {
         id: '1',
-        recipient_email: 'staff@example.com',
-        payload: { toName: 'Staff', batchName: 'P-1', month: 'January', year: 2026, frontendUrl: 'https://app.example' },
+        payroll_batch_id: 'batch-id',
+        recipient_email: 'approver@example.com',
+        payload: {
+          toName: 'Approver',
+          batchName: 'P-1',
+          stage: 1,
+          stageName: 'Review',
+          frontendUrl: 'https://app.example',
+        },
         attempts: 1,
         max_attempts: 5,
       },
     ];
     const client = {
-      query: jest.fn().mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: jobs }),
+      query: jest.fn()
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [{ reserved_count: 99 }] })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: jobs })
+        .mockResolvedValueOnce({ rows: [] }),
     };
     databaseService.transaction.mockImplementation((callback) => callback(client));
 
     await expect(service.claimBatch(10)).resolves.toEqual(jobs);
 
-    expect(databaseService.transaction).toHaveBeenCalledTimes(1);
     expect(client.query).toHaveBeenNthCalledWith(
-      2,
+      5,
       expect.stringContaining('FOR UPDATE SKIP LOCKED'),
-      [10],
+      [1],
     );
+    expect(client.query).toHaveBeenNthCalledWith(
+      6,
+      expect.stringContaining('resend_email_rate_reservations'),
+      [['1']],
+    );
+  });
+
+  it('does not claim email jobs when the rolling 24-hour limit is exhausted', async () => {
+    const client = {
+      query: jest.fn()
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [{ reserved_count: 100 }] }),
+    };
+    databaseService.transaction.mockImplementation((callback) => callback(client));
+
+    await expect(service.claimBatch(10)).resolves.toEqual([]);
+    expect(client.query).toHaveBeenCalledTimes(3);
   });
 });
