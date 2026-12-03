@@ -219,7 +219,7 @@ Includes:
 
 Application startup does not run schema migrations. Cloud Build runs `scripts/db-migrate.js` as a dedicated Cloud Run Job before updating the API service. Run `npm run db:migrate` explicitly for local development.
 
-The build produces a separate `dist/email-queue-worker.js` entry point. Payroll completion messages are stored in PostgreSQL and claimed by the worker with a lease and retry schedule. Cloud Build provisions a Cloud Scheduler job that invokes the worker Cloud Run Job once per minute and grants its identity `roles/run.invoker` on that job.
+The build produces a separate `dist/email-queue-worker.js` entry point. Payroll completion messages are stored in PostgreSQL and claimed by the worker with a lease and retry schedule. A Cloud Scheduler job invokes the worker Cloud Run Job once per minute; its dedicated identity has `roles/run.invoker` on that job.
 
 Set `REPORT_EXPORT_BUCKET` to a private bucket and grant the API runtime service account object create/read access. The worker Job must use the same `DATABASE_URL`, `SMTP_ENCRYPTION_KEY`, and `FRONTEND_URL` configuration as the API service so it can decrypt SMTP settings and create valid email links.
 

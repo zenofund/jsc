@@ -8,7 +8,6 @@ substitutions:
   _EXPORT_BUCKET: jsc-pms-report-exports
   _MIGRATION_JOB: jsc-pms-migrate
   _EMAIL_WORKER_JOB: jsc-pms-email-worker
-  _SCHEDULER_JOB: jsc-pms-email-queue-scheduler
 
 steps:
   - name: gcr.io/cloud-builders/docker
@@ -79,61 +78,6 @@ steps:
       - --cpu=1
       - --memory=512Mi
       - --set-env-vars=NODE_ENV=production,DB_POOL_MAX=2
-
-  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
-    entrypoint: bash
-    args:
-      - -ceu
-      - |
-        scheduler_sa="jsc-pms-scheduler@${PROJECT_ID}.iam.gserviceaccount.com"
-        gcloud services enable cloudscheduler.googleapis.com --project="${PROJECT_ID}"
-        project_number="$(gcloud projects describe "${PROJECT_ID}" --format='value(projectNumber)')"
-        if ! gcloud iam service-accounts describe "$$scheduler_sa" --project="${PROJECT_ID}" >/dev/null 2>&1; then
-          gcloud iam service-accounts create jsc-pms-scheduler \
-            --display-name="JSC PMS email queue scheduler" \
-            --project="${PROJECT_ID}"
-        fi
-
-        gcloud iam service-accounts add-iam-policy-binding "$$scheduler_sa" \
-          --member="serviceAccount:service-$${project_number}@gcp-sa-cloudscheduler.iam.gserviceaccount.com" \
-          --role=roles/iam.serviceAccountTokenCreator \
-          --project="${PROJECT_ID}"
-
-        gcloud iam service-accounts add-iam-policy-binding "$$scheduler_sa" \
-          --member="serviceAccount:${SERVICE_ACCOUNT_EMAIL}" \
-          --role=roles/iam.serviceAccountUser \
-          --project="${PROJECT_ID}"
-
-        gcloud run jobs add-iam-policy-binding "${_EMAIL_WORKER_JOB}" \
-          --member="serviceAccount:$$scheduler_sa" \
-          --role=roles/run.invoker \
-          --region="${_REGION}" \
-          --project="${PROJECT_ID}"
-
-        scheduler_uri="https://run.googleapis.com/v2/projects/${PROJECT_ID}/locations/${_REGION}/jobs/${_EMAIL_WORKER_JOB}:run"
-        if gcloud scheduler jobs describe "${_SCHEDULER_JOB}" --location="${_REGION}" --project="${PROJECT_ID}" >/dev/null 2>&1; then
-          gcloud scheduler jobs update http "${_SCHEDULER_JOB}" \
-            --schedule="* * * * *" \
-            --time-zone=Etc/UTC \
-            --location="${_REGION}" \
-            --uri="$$scheduler_uri" \
-            --http-method=POST \
-            --oauth-service-account="$$scheduler_sa" \
-            --attempt-deadline=320s \
-            --message-body="{}" \
-            --project="${PROJECT_ID}"
-        else
-          gcloud scheduler jobs create http "${_SCHEDULER_JOB}" \
-            --schedule="* * * * *" \
-            --time-zone=Etc/UTC \
-            --location="${_REGION}" \
-            --uri="$$scheduler_uri" \
-            --http-method=POST \
-            --oauth-service-account="$$scheduler_sa" \
-            --attempt-deadline=320s \
-            --message-body="{}" \
-            --project="${PROJECT_ID}"
-        fi
 
   - name: gcr.io/google.com/cloudsdktool/cloud-sdk
     entrypoint: gcloud
