@@ -17,6 +17,7 @@ import {
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
   private readonly pushConfigured: boolean;
+  private readonly pushConcurrency = 5;
 
   constructor(
     private databaseService: DatabaseService,
@@ -51,6 +52,15 @@ export class NotificationsService {
       priority === NotificationPriority.HIGH ||
       priority === NotificationPriority.URGENT
     );
+  }
+
+  private async runInBatches<T>(
+    items: T[],
+    operation: (item: T) => Promise<void>,
+  ): Promise<void> {
+    for (let index = 0; index < items.length; index += this.pushConcurrency) {
+      await Promise.all(items.slice(index, index + this.pushConcurrency).map(operation));
+    }
   }
 
   /**
@@ -104,7 +114,7 @@ export class NotificationsService {
         actions: payload.actions,
       });
 
-      await Promise.all(subscriptions.map(async (sub) => {
+      await this.runInBatches(subscriptions, async (sub) => {
         const pushSubscription = {
           endpoint: sub.endpoint,
           keys: {
@@ -123,7 +133,7 @@ export class NotificationsService {
             this.logger.error(`Error sending push to ${userId}: ${err.message}`);
           }
         }
-      }));
+      });
     } catch (error) {
       this.logger.error(`Failed to process push for ${userId}: ${error.message}`);
     }
@@ -187,61 +197,67 @@ export class NotificationsService {
     }
 
     // Build dynamic VALUES clause
-    const valuesClauses: string[] = [];
-    const params: any[] = [];
-    let paramIndex = 1;
+    const notifications: Record<string, any>[] = [];
+    const insertBatchSize = 1000;
+    await this.databaseService.transaction(async (client) => {
+      for (let offset = 0; offset < recipient_ids.length; offset += insertBatchSize) {
+        const recipientBatch = recipient_ids.slice(offset, offset + insertBatchSize);
+        const valuesClauses: string[] = [];
+        const params: any[] = [];
+        let paramIndex = 1;
 
-    recipient_ids.forEach((recipientId) => {
-      valuesClauses.push(
-        `($${paramIndex}, $${paramIndex + 1}, $${paramIndex + 2}, $${paramIndex + 3}, $${paramIndex + 4}, $${paramIndex + 5}, $${paramIndex + 6}, $${paramIndex + 7}, $${paramIndex + 8}, $${paramIndex + 9}, $${paramIndex + 10}, $${paramIndex + 11}, $${paramIndex + 12}, $${paramIndex + 13}, false)`
-      );
-      
-      params.push(
-        recipientId,
-        notificationData.type,
-        notificationData.category,
-        notificationData.title,
-        notificationData.message,
-        notificationData.link || null,
-        notificationData.entity_type || null,
-        notificationData.entity_id || null,
-        notificationData.metadata ? JSON.stringify(notificationData.metadata) : null,
-        notificationData.priority || 'medium',
-        notificationData.action_label || null,
-        notificationData.action_link || null,
-        notificationData.created_by || 'system',
-        notificationData.expires_at || null,
-      );
-      
-      paramIndex += 14;
+        recipientBatch.forEach((recipientId) => {
+          valuesClauses.push(
+            `($${paramIndex}, $${paramIndex + 1}, $${paramIndex + 2}, $${paramIndex + 3}, $${paramIndex + 4}, $${paramIndex + 5}, $${paramIndex + 6}, $${paramIndex + 7}, $${paramIndex + 8}, $${paramIndex + 9}, $${paramIndex + 10}, $${paramIndex + 11}, $${paramIndex + 12}, $${paramIndex + 13}, false)`,
+          );
+
+          params.push(
+            recipientId,
+            notificationData.type,
+            notificationData.category,
+            notificationData.title,
+            notificationData.message,
+            notificationData.link || null,
+            notificationData.entity_type || null,
+            notificationData.entity_id || null,
+            notificationData.metadata ? JSON.stringify(notificationData.metadata) : null,
+            notificationData.priority || 'medium',
+            notificationData.action_label || null,
+            notificationData.action_link || null,
+            notificationData.created_by || 'system',
+            notificationData.expires_at || null,
+          );
+
+          paramIndex += 14;
+        });
+
+        const inserted = await client.query(
+          `INSERT INTO notifications (
+            recipient_id, type, category, title, message, link,
+            entity_type, entity_id, metadata, priority,
+            action_label, action_link, created_by, expires_at, is_read
+          ) VALUES ${valuesClauses.join(', ')}
+          RETURNING *`,
+          params,
+        );
+        notifications.push(...inserted.rows);
+      }
     });
-
-    const notifications = await this.databaseService.query(
-      `INSERT INTO notifications (
-        recipient_id, type, category, title, message, link,
-        entity_type, entity_id, metadata, priority,
-        action_label, action_link, created_by, expires_at, is_read
-      ) VALUES ${valuesClauses.join(', ')}
-      RETURNING *`,
-      params,
-    );
 
     const results = notifications.map((n) => this.formatNotification(n));
     results.forEach((result) => this.notificationsGateway.sendNotification(result));
 
     if (this.shouldSendPush(notificationData as CreateNotificationDto)) {
-      await Promise.all(
-        recipient_ids.map((recipientId) =>
-          this.sendPushNotification(recipientId, {
-            title: notificationData.title,
-            body: notificationData.message,
-            url: notificationData.action_link || notificationData.link || '/notifications',
-            data: { recipient_id: recipientId, ...notificationData },
-            actions: notificationData.action_link
-              ? [{ action: 'open', title: notificationData.action_label || 'Open' }]
-              : undefined,
-          }),
-        ),
+      await this.runInBatches(recipient_ids, (recipientId) =>
+        this.sendPushNotification(recipientId, {
+          title: notificationData.title,
+          body: notificationData.message,
+          url: notificationData.action_link || notificationData.link || '/notifications',
+          data: { recipient_id: recipientId, ...notificationData },
+          actions: notificationData.action_link
+            ? [{ action: 'open', title: notificationData.action_label || 'Open' }]
+            : undefined,
+        }),
       );
     }
 
@@ -285,18 +301,16 @@ export class NotificationsService {
     this.notificationsGateway.sendNotification(result);
     if (this.shouldSendPush({ recipient_id: 'all', recipient_role: role, ...notificationData } as CreateNotificationDto)) {
       const users = await this.databaseService.query('SELECT id FROM users WHERE role = $1', [role]);
-      await Promise.all(
-        users.map((user) =>
-          this.sendPushNotification(user.id, {
-            title: notificationData.title,
-            body: notificationData.message,
-            url: notificationData.action_link || notificationData.link || '/notifications',
-            data: { recipient_id: user.id, recipient_role: role, ...notificationData },
-            actions: notificationData.action_link
-              ? [{ action: 'open', title: notificationData.action_label || 'Open' }]
-              : undefined,
-          }),
-        ),
+      await this.runInBatches(users, (user) =>
+        this.sendPushNotification(user.id, {
+          title: notificationData.title,
+          body: notificationData.message,
+          url: notificationData.action_link || notificationData.link || '/notifications',
+          data: { recipient_id: user.id, recipient_role: role, ...notificationData },
+          actions: notificationData.action_link
+            ? [{ action: 'open', title: notificationData.action_label || 'Open' }]
+            : undefined,
+        }),
       );
     }
     return result;

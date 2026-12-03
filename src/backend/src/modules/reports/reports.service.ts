@@ -1,7 +1,16 @@
-import { Injectable, NotFoundException, BadRequestException, ConflictException, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  ConflictException,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Storage } from '@google-cloud/storage';
 import { DatabaseService } from '@common/database/database.service';
-import { promises as fs } from 'fs';
-import { join } from 'path';
+import { pipeline } from 'stream/promises';
+import { Readable } from 'stream';
 import { SettingsService } from '../settings/settings.service';
 import {
   CreateReportTemplateDto,
@@ -46,8 +55,10 @@ export class ReportsService {
   private readonly defaultHistoryPageSize = 100;
   private readonly maxHistoryPageSize = 100;
   private readonly maxAsyncExportRows = 10000;
+  private readonly maxConcurrentAsyncExports = 1;
+  private activeAsyncExports = 0;
   private readonly executionTimeoutMs = 15000;
-  private readonly exportDirectory = join(process.cwd(), 'storage', 'report-exports');
+  private readonly storage = new Storage();
   private readonly validTablePattern = /^[a-z0-9_]+$/i;
   private readonly validFieldPattern = /^[a-z0-9_]+$/i;
   private readonly validAliasPattern = /^[a-z0-9 _()-]+$/i;
@@ -69,6 +80,7 @@ export class ReportsService {
   constructor(
     private databaseService: DatabaseService,
     private settingsService: SettingsService,
+    private configService: ConfigService,
   ) {}
 
   private toDeductionsArray(value: any) {
@@ -1190,16 +1202,39 @@ export class ReportsService {
     );
 
     if ((dto.exportFormat || ExportFormat.JSON) !== ExportFormat.JSON) {
-      const execution = await this.recordExecutionStart(dto.templateId, userId, dto.exportFormat || ExportFormat.CSV);
+      if (this.activeAsyncExports >= this.maxConcurrentAsyncExports) {
+        throw new ServiceUnavailableException('An export is already running on this instance. Please retry shortly.');
+      }
+
+      this.activeAsyncExports += 1;
+      let executionId: string;
+      try {
+        const execution = await this.recordExecutionStart(
+          dto.templateId,
+          userId,
+          dto.exportFormat || ExportFormat.CSV,
+        );
+        executionId = execution.id;
+      } catch (error) {
+        this.activeAsyncExports -= 1;
+        throw error;
+      }
+
       void this.processAsyncExport({
-        executionId: execution.id,
+        executionId,
         templateId: dto.templateId,
         templateName: template.name,
         templateCategory: template.category,
         requestedBy: userId,
         exportFormat: dto.exportFormat || ExportFormat.CSV,
         config,
-      });
+      })
+        .catch((error) => {
+          this.logger.error(`Async export ${executionId} failed unexpectedly: ${error.message}`);
+        })
+        .finally(() => {
+          this.activeAsyncExports -= 1;
+        });
 
       return {
         template: {
@@ -1218,7 +1253,7 @@ export class ReportsService {
           pageSize,
           totalPages: 0,
           hasNextPage: false,
-          executionId: execution.id,
+          executionId,
           executionStatus: 'running',
           async: true,
         },
@@ -1475,27 +1510,16 @@ export class ReportsService {
         throw new Error(`Export exceeds the maximum async row limit of ${this.maxAsyncExportRows}.`);
       }
 
-      const exportConfig = {
-        ...options.config,
-        limit: totalRows || this.maxAsyncExportRows,
-        offset: 0,
-      };
-      const sql = this.buildSQLQuery(exportConfig);
-      const rows = await this.withTimeout(
-        this.databaseService.query(sql.query, sql.params),
-        this.executionTimeoutMs,
-        'Export generation timed out while fetching rows.',
-      );
-
       const { filePath } = await this.writeExportFile(
         options.executionId,
         options.templateName,
         options.exportFormat,
-        rows,
+        options.config,
+        totalRows,
       );
 
       await this.recordExecutionCompletion(options.executionId, {
-        totalRows: rows.length,
+        totalRows,
         executionTimeMs: Date.now() - startedAt,
         filePath,
       });
@@ -1511,55 +1535,134 @@ export class ReportsService {
     executionId: string,
     templateName: string,
     exportFormat: ExportFormat,
-    rows: Record<string, any>[],
+    config: ReportConfigDto,
+    totalRows: number,
   ) {
-    await fs.mkdir(this.exportDirectory, { recursive: true });
     const extension =
       exportFormat === ExportFormat.PDF ? 'pdf' : exportFormat === ExportFormat.EXCEL ? 'xls' : 'csv';
-    const safeName = templateName.replace(/[^a-z0-9_-]+/gi, '_').toLowerCase();
-    const filePath = join(this.exportDirectory, `${safeName}-${executionId}.${extension}`);
+    const safeName = templateName.replace(/[^a-z0-9_-]+/gi, '_').toLowerCase() || 'report';
+    const objectName = `reports/${safeName}-${executionId}.${extension}`;
+    const bucket = this.storage.bucket(this.exportBucketName);
+    const file = bucket.file(objectName);
+    let contentType: string;
 
-    let content = '';
     if (exportFormat === ExportFormat.PDF) {
-      content = this.generateSimplePdf(rows, templateName);
-      await fs.writeFile(filePath, Buffer.from(content, 'binary'));
+      const rows = await this.fetchExportPage(config, Math.max(1, Math.min(totalRows, 40)), 0);
+      await file.save(Buffer.from(this.generateSimplePdf(rows, templateName), 'binary'), {
+        resumable: false,
+        metadata: { contentType: 'application/pdf' },
+      });
+      contentType = 'application/pdf';
     } else if (exportFormat === ExportFormat.EXCEL) {
-      content = this.generateExcelHtml(rows, templateName);
-      await fs.writeFile(filePath, content, 'utf8');
+      contentType = 'application/vnd.ms-excel';
+      await pipeline(
+        Readable.from(this.generateExcelHtmlChunks(config, totalRows, templateName)),
+        file.createWriteStream({
+          resumable: false,
+          metadata: { contentType },
+        }),
+      );
     } else {
-      content = this.generateCsv(rows);
-      await fs.writeFile(filePath, content, 'utf8');
+      contentType = 'text/csv; charset=utf-8';
+      await pipeline(
+        Readable.from(this.generateCsvChunks(config, totalRows)),
+        file.createWriteStream({
+          resumable: false,
+          metadata: { contentType },
+        }),
+      );
     }
 
-    return { filePath };
+    return { filePath: `gs://${bucket.name}/${objectName}`, contentType };
   }
 
-  private generateCsv(rows: Record<string, any>[]) {
-    if (rows.length === 0) {
-      return '';
+  private get exportBucketName(): string {
+    const bucketName = this.configService.get<string>('REPORT_EXPORT_BUCKET')?.trim();
+    if (!bucketName) {
+      throw new ServiceUnavailableException('Report export storage is not configured.');
     }
-    const headers = Object.keys(rows[0]);
-    const escapeCell = (value: any) => `"${String(value ?? '').replace(/"/g, '""')}"`;
-    return [headers.join(','), ...rows.map((row) => headers.map((header) => escapeCell(row[header])).join(','))].join(
-      '\n',
+    return bucketName;
+  }
+
+  async openExportFile(filePath: string) {
+    const prefix = `gs://${this.exportBucketName}/`;
+    if (!filePath.startsWith(prefix)) {
+      throw new NotFoundException('The generated export file could not be found');
+    }
+    const objectName = filePath.slice(prefix.length);
+    if (!objectName || objectName.split('/').includes('..')) {
+      throw new NotFoundException('The generated export file could not be found');
+    }
+    const file = this.storage.bucket(this.exportBucketName).file(objectName);
+    const [exists] = await file.exists();
+    if (!exists) {
+      throw new NotFoundException('The generated export file could not be found');
+    }
+    return file.createReadStream();
+  }
+
+  private async fetchExportPage(config: ReportConfigDto, limit: number, offset: number) {
+    const sql = this.buildSQLQuery({ ...config, limit, offset });
+    return this.withTimeout(
+      this.databaseService.query(sql.query, sql.params),
+      this.executionTimeoutMs,
+      'Export generation timed out while fetching rows.',
     );
   }
 
-  private generateExcelHtml(rows: Record<string, any>[], title: string) {
-    if (rows.length === 0) {
-      return `<html><body><h1>${title}</h1><p>No data available.</p></body></html>`;
+  private async *readExportRows(config: ReportConfigDto, totalRows: number) {
+    const pageSize = 500;
+    for (let offset = 0; offset < totalRows; offset += pageSize) {
+      const limit = Math.min(pageSize, totalRows - offset);
+      const rows = await this.fetchExportPage(config, limit, offset);
+      if (rows.length === 0) break;
+      yield rows;
+      if (rows.length < limit) break;
     }
-    const headers = Object.keys(rows[0]);
-    const headerRow = headers.map((header) => `<th>${header}</th>`).join('');
-    const bodyRows = rows
-      .map(
-        (row) =>
-          `<tr>${headers
-            .map((header) => `<td>${String(row[header] ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')}</td>`)
-            .join('')}</tr>`,
-      )
-      .join('');
-    return `<html><body><h1>${title}</h1><table border="1"><thead><tr>${headerRow}</tr></thead><tbody>${bodyRows}</tbody></table></body></html>`;
+  }
+
+  private async *generateCsvChunks(config: ReportConfigDto, totalRows: number) {
+    let headers: string[] | undefined;
+    for await (const rows of this.readExportRows(config, totalRows)) {
+      if (!headers) {
+        headers = Object.keys(rows[0]);
+        yield `${headers.join(',')}\n`;
+      }
+      const escapeCell = (value: any) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+      yield `${rows
+        .map((row) => headers!.map((header) => escapeCell(row[header])).join(','))
+        .join('\n')}\n`;
+    }
+  }
+
+  private escapeHtml(value: unknown): string {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  private async *generateExcelHtmlChunks(config: ReportConfigDto, totalRows: number, title: string) {
+    yield `<html><body><h1>${this.escapeHtml(title)}</h1>`;
+    let hasRows = false;
+    let headers: string[] = [];
+
+    for await (const rows of this.readExportRows(config, totalRows)) {
+      if (!hasRows) {
+        hasRows = true;
+        headers = Object.keys(rows[0]);
+        yield `<table border="1"><thead><tr>${headers
+          .map((header) => `<th>${this.escapeHtml(header)}</th>`)
+          .join('')}</tr></thead><tbody>`;
+      }
+      for (const row of rows) {
+        yield `<tr>${headers
+          .map((header) => `<td>${this.escapeHtml(row[header])}</td>`)
+          .join('')}</tr>`;
+      }
+    }
+
+    yield hasRows ? '</tbody></table></body></html>' : '<p>No data available.</p></body></html>';
   }
 
   private generateSimplePdf(rows: Record<string, any>[], title: string) {

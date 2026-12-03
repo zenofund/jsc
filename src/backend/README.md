@@ -80,7 +80,7 @@ npm install
 Your `.env` file is already configured with live Neon Postgres credentials:
 
 ```env
-DATABASE_URL=postgresql://neondb_owner:npg_bosPx5R4VXKZ@ep-tiny-credit-ajix0564.c-3.us-east-2.aws.neon.tech/neondb?sslmode=require
+DATABASE_URL=postgresql://USER:PASSWORD@HOST/DATABASE
 JWT_SECRET=your-secret-key
 PORT=3000
 ```
@@ -195,19 +195,33 @@ The backend uses your live Neon Postgres database with 26 tables:
 | Variable | Description | Example |
 |----------|-------------|---------|
 | `DATABASE_URL` | PostgreSQL connection string | postgresql://postgres... |
+| `DB_POOL_MAX` | Maximum PostgreSQL connections per instance (1-10, default 5) | 5 |
 | `JWT_SECRET` | JWT signing secret | your-secret-key |
 | `PORT` | Server port | 3000 |
 | `NODE_ENV` | Environment | development/production |
+| `ENABLE_SWAGGER` | Enable Swagger in production (disabled by default) | true |
+| `REPORT_EXPORT_BUCKET` | Private Cloud Storage bucket used for report exports | `jsc-pms-report-exports` |
+| `FRONTEND_URL` | Frontend origin used in email links | `https://your-frontend.example` |
+| `SMTP_ENCRYPTION_KEY` | Key used to decrypt stored SMTP credentials | Secret Manager reference |
 
 ### **Swagger Configuration**
 
 Accessible at: `http://localhost:3000/api/docs`
+Swagger is generated automatically outside production. In production, set `ENABLE_SWAGGER=true` to enable it.
 
 Includes:
 - All 85 endpoints
 - Request/response schemas
 - Try-it-out functionality
 - Bearer token authentication
+
+## Cloud Run deployment
+
+Application startup does not run schema migrations. Cloud Build runs `scripts/db-migrate.js` as a dedicated Cloud Run Job before updating the API service. Run `npm run db:migrate` explicitly for local development.
+
+The build produces a separate `dist/email-queue-worker.js` entry point. Payroll completion messages are stored in PostgreSQL and claimed by the worker with a lease and retry schedule. Cloud Build provisions a Cloud Scheduler job that invokes the worker Cloud Run Job once per minute and grants its identity `roles/run.invoker` on that job.
+
+Set `REPORT_EXPORT_BUCKET` to a private bucket and grant the API runtime service account object create/read access. The worker Job must use the same `DATABASE_URL`, `SMTP_ENCRYPTION_KEY`, and `FRONTEND_URL` configuration as the API service so it can decrypt SMTP settings and create valid email links.
 
 ---
 

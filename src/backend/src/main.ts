@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   const configService = app.get(ConfigService);
+  app.enableShutdownHooks();
 
   // Increase payload size limit for large bulk uploads
   const { json, urlencoded } = require('express');
@@ -51,26 +52,30 @@ async function bootstrap() {
     }),
   );
 
-  // Swagger API Documentation
-  const config = new DocumentBuilder()
-    .setTitle('JSC Payroll Management System API')
-    .setDescription('Nigerian Judicial Service Committee Payroll Management System - RESTful API Documentation')
-    .setVersion('1.0')
-    .addBearerAuth()
-    .addTag('Health', 'Health checks and system status')
-    .addTag('Authentication', 'User authentication and authorization')
-    .addTag('Staff', 'Staff management and onboarding')
-    .addTag('Departments', 'Department management')
-    .addTag('Payroll', 'Payroll batch processing')
-    .addTag('Allowances', 'Allowance configuration')
-    .addTag('Deductions', 'Deduction configuration')
-    .addTag('Leaves', 'Leave management')
-    .addTag('Loans', 'Loan and cooperative management')
-    .addTag('Reports', 'Reports and analytics')
-    .addTag('Audit', 'Audit trail')
-    .build();
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api/docs', app, document);
+  const enableSwagger =
+    nodeEnv !== 'production' ||
+    configService.get<string>('ENABLE_SWAGGER', 'false').toLowerCase() === 'true';
+  if (enableSwagger) {
+    const config = new DocumentBuilder()
+      .setTitle('JSC Payroll Management System API')
+      .setDescription('Nigerian Judicial Service Committee Payroll Management System - RESTful API Documentation')
+      .setVersion('1.0')
+      .addBearerAuth()
+      .addTag('Health', 'Health checks and system status')
+      .addTag('Authentication', 'User authentication and authorization')
+      .addTag('Staff', 'Staff management and onboarding')
+      .addTag('Departments', 'Department management')
+      .addTag('Payroll', 'Payroll batch processing')
+      .addTag('Allowances', 'Allowance configuration')
+      .addTag('Deductions', 'Deduction configuration')
+      .addTag('Leaves', 'Leave management')
+      .addTag('Loans', 'Loan and cooperative management')
+      .addTag('Reports', 'Reports and analytics')
+      .addTag('Audit', 'Audit trail')
+      .build();
+    const document = SwaggerModule.createDocument(app, config);
+    SwaggerModule.setup('api/docs', app, document);
+  }
 
   const port = configService.get<number>('PORT', 3000);
   // Listen on all interfaces (IPv4 and IPv6)
@@ -85,7 +90,7 @@ async function bootstrap() {
   ║   JSC Payroll Management System - Backend API            ║
   ║                                                           ║
   ║   🚀 Server running on: http://localhost:${port}           ║
-  ║   📚 API Documentation: http://localhost:${port}/api/docs  ║
+  ║   📚 API Documentation: ${enableSwagger ? `http://localhost:${port}/api/docs` : 'disabled'}  ║
   ║   🌍 Environment: ${configService.get<string>('NODE_ENV')}                    ║
   ║                                                           ║
   ╚═══════════════════════════════════════════════════════════╝

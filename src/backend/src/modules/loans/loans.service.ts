@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException, ForbiddenException, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException, Logger } from '@nestjs/common';
 import { DatabaseService } from '@common/database/database.service';
 import { EmailService } from '@modules/email/email.service';
 import { NotificationsService } from '@modules/notifications/notifications.service';
@@ -25,7 +25,7 @@ import {
 } from './dto/migration-import.dto';
 
 @Injectable()
-export class LoansService implements OnModuleInit {
+export class LoansService {
   private readonly logger = new Logger(LoansService.name);
 
   constructor(
@@ -34,22 +34,6 @@ export class LoansService implements OnModuleInit {
     private notificationsService: NotificationsService,
     private auditService: AuditService,
   ) {}
-
-  async onModuleInit() {
-    await this.ensureLoanRepaymentConstraints();
-  }
-
-  private async ensureLoanRepaymentConstraints() {
-    try {
-      await this.databaseService.query(`
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_loan_repayments_disbursement_month_unique
-        ON loan_repayments(disbursement_id, month)
-        WHERE month IS NOT NULL
-      `);
-    } catch (error: any) {
-      this.logger.warn(`Failed to ensure loan repayment uniqueness constraint: ${error?.message}`);
-    }
-  }
 
   private calculateLoanTerms(
     principalAmount: number,

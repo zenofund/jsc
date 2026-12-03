@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException, Logger, OnModuleInit, UnauthorizedException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, Logger, UnauthorizedException } from '@nestjs/common';
 import { DatabaseService } from '@common/database/database.service';
 import { EmailService } from '@modules/email/email.service';
 import { SalaryLookupService } from '@modules/salary-structures/salary-lookup.service';
@@ -16,7 +16,7 @@ import { SettingsService } from '@modules/settings/settings.service';
 import { bankNameMatchesCode, getCanonicalBankName } from '@modules/bank/bank-catalog';
 
 @Injectable()
-export class StaffService implements OnModuleInit {
+export class StaffService {
   private readonly logger = new Logger(StaffService.name);
 
   constructor(
@@ -28,45 +28,6 @@ export class StaffService implements OnModuleInit {
     private departmentsService: DepartmentsService,
     private settingsService: SettingsService,
   ) {}
-
-  async onModuleInit() {
-    await this.ensureStaffOnboardingColumns();
-  }
-
-  private async ensureStaffOnboardingColumns() {
-    try {
-      await this.databaseService.query(`ALTER TABLE staff ADD COLUMN IF NOT EXISTS zone VARCHAR(5)`);
-      await this.databaseService.query(`ALTER TABLE staff ADD COLUMN IF NOT EXISTS qualification VARCHAR(255)`);
-      await this.databaseService.query(`ALTER TABLE staff ADD COLUMN IF NOT EXISTS date_of_first_appointment DATE`);
-      await this.databaseService.query(`ALTER TABLE staff ADD COLUMN IF NOT EXISTS post_on_first_appointment VARCHAR(255)`);
-      await this.databaseService.query(`ALTER TABLE staff ADD COLUMN IF NOT EXISTS present_appointment VARCHAR(255)`);
-      await this.databaseService.query(`ALTER TABLE staff ADD COLUMN IF NOT EXISTS date_of_present_appointment DATE`);
-      await this.databaseService.query(`ALTER TABLE staff ADD COLUMN IF NOT EXISTS bank_code VARCHAR(20)`);
-      await this.databaseService.query(`ALTER TABLE staff ADD COLUMN IF NOT EXISTS pit_remittance_state VARCHAR(20) DEFAULT 'FCT'`);
-      await this.databaseService.query(`UPDATE staff SET pit_remittance_state = 'FCT' WHERE pit_remittance_state IS NULL`).catch(() => null);
-
-      await this.databaseService.query(`
-        DO $$
-        BEGIN
-          IF NOT EXISTS (
-            SELECT 1
-            FROM information_schema.table_constraints
-            WHERE constraint_name = 'staff_zone_allowed'
-              AND table_name = 'staff'
-              AND constraint_type = 'CHECK'
-          ) THEN
-            ALTER TABLE staff
-            ADD CONSTRAINT staff_zone_allowed
-            CHECK (zone IS NULL OR zone IN ('NC', 'NE', 'NW', 'SS', 'SW', 'SE')) NOT VALID;
-          END IF;
-        END $$;
-      `);
-
-      await this.databaseService.query(`ALTER TABLE staff VALIDATE CONSTRAINT staff_zone_allowed`).catch(() => null);
-    } catch (error: any) {
-      this.logger.warn(`Failed to ensure staff onboarding columns: ${error?.message}`);
-    }
-  }
 
   private normalizeEmail(email: unknown): string | null {
     const normalized = String(email || '').trim().toLowerCase();
@@ -836,7 +797,8 @@ export class StaffService implements OnModuleInit {
   async findAllStaffRequests(query: { status?: string; page?: number; limit?: number }) {
     const status = query.status || 'pending';
     const page = Number(query.page) || 1;
-    const limit = Number(query.limit) || 100;
+    const requestedLimit = Number(query.limit) || 100;
+    const limit = Math.min(Math.max(Math.floor(requestedLimit), 1), 100);
     const offset = (page - 1) * limit;
 
     const countResult = await this.databaseService.queryOne<{ total: string }>(

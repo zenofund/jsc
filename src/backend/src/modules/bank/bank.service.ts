@@ -55,61 +55,6 @@ export class BankService {
     return text.replace(/"/g, '""');
   }
   
-  async onModuleInit() {
-    await this.ensurePaymentTransactionsSchema();
-    await this.ensurePerformanceIndexes();
-  }
-  
-  private async ensurePaymentTransactionsSchema() {
-    try {
-      await this.databaseService.query(`
-        ALTER TABLE payment_transactions 
-        ADD COLUMN IF NOT EXISTS bank_response_code VARCHAR(10)
-      `);
-      await this.databaseService.query(`
-        ALTER TABLE payment_transactions 
-        ADD COLUMN IF NOT EXISTS bank_response_message TEXT
-      `);
-      await this.databaseService.query(`
-        ALTER TABLE payment_transactions 
-        ADD COLUMN IF NOT EXISTS transaction_reference VARCHAR(100)
-      `);
-    } catch (error: any) {
-      this.logger.warn(`ensurePaymentTransactionsSchema failed: ${error?.message}`);
-    }
-  }
-
-  private async ensurePerformanceIndexes() {
-    try {
-      await this.databaseService.query(`
-        CREATE INDEX IF NOT EXISTS idx_payment_transactions_batch_status
-        ON payment_transactions (payment_batch_id, status)
-      `);
-      await this.databaseService.query(`
-        CREATE INDEX IF NOT EXISTS idx_payment_transactions_batch_staff
-        ON payment_transactions (payment_batch_id, staff_number)
-      `);
-      await this.databaseService.query(`
-        CREATE INDEX IF NOT EXISTS idx_payment_batches_status_created
-        ON payment_batches (status, created_at DESC)
-      `);
-      await this.databaseService.query(`
-        CREATE INDEX IF NOT EXISTS idx_payment_batches_payroll_batch
-        ON payment_batches (payroll_batch_id)
-      `);
-      await this.databaseService.query(`
-        CREATE INDEX IF NOT EXISTS idx_payment_reconciliations_status
-        ON payment_reconciliations (status)
-      `);
-      await this.databaseService.query(`
-        CREATE INDEX IF NOT EXISTS idx_bank_statement_lines_statement_matched
-        ON bank_statement_lines (bank_statement_id, matched, credit)
-      `);
-    } catch (error: any) {
-      this.logger.warn(`ensurePerformanceIndexes failed: ${error?.message}`);
-    }
-  }
-
   // ==================== BANK GROUPS ====================
 
   async createBankGroup(dto: CreateBankGroupDto, userId: string) {

@@ -1,0 +1,159 @@
+substitutions:
+  _REGION: us-central1
+  _SERVICE_NAME: jsc-pms
+  _IMAGE: us-central1-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/jsc/jsc-pms
+  _MAX_INSTANCES: "3"
+  _RUN_SERVICE_ACCOUNT: 682196777394-compute@developer.gserviceaccount.com
+  _DATABASE_SECRET: jsc-pms-database-url
+  _EXPORT_BUCKET: jsc-pms-report-exports
+  _MIGRATION_JOB: jsc-pms-migrate
+  _EMAIL_WORKER_JOB: jsc-pms-email-worker
+  _SCHEDULER_JOB: jsc-pms-email-queue-scheduler
+
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - -f
+      - src/backend/Dockerfile
+      - -t
+      - ${_IMAGE}:$SHORT_SHA
+      - src/backend
+
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - push
+      - ${_IMAGE}:$SHORT_SHA
+
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    entrypoint: gcloud
+    args:
+      - run
+      - jobs
+      - deploy
+      - ${_MIGRATION_JOB}
+      - --image=${_IMAGE}:$SHORT_SHA
+      - --region=${_REGION}
+      - --project=$PROJECT_ID
+      - --service-account=${_RUN_SERVICE_ACCOUNT}
+      - --command=node
+      - --args=scripts/db-migrate.js
+      - --set-secrets=DATABASE_URL=${_DATABASE_SECRET}:latest
+      - --max-retries=0
+      - --task-timeout=900s
+      - --tasks=1
+      - --parallelism=1
+      - --cpu=1
+      - --memory=512Mi
+      - --set-env-vars=NODE_ENV=production
+
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    entrypoint: gcloud
+    args:
+      - run
+      - jobs
+      - execute
+      - ${_MIGRATION_JOB}
+      - --region=${_REGION}
+      - --project=$PROJECT_ID
+      - --wait
+
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    entrypoint: gcloud
+    args:
+      - run
+      - jobs
+      - deploy
+      - ${_EMAIL_WORKER_JOB}
+      - --image=${_IMAGE}:$SHORT_SHA
+      - --region=${_REGION}
+      - --project=$PROJECT_ID
+      - --service-account=${_RUN_SERVICE_ACCOUNT}
+      - --command=node
+      - --args=dist/email-queue-worker.js
+      - --set-secrets=DATABASE_URL=${_DATABASE_SECRET}:latest
+      - --max-retries=0
+      - --task-timeout=900s
+      - --tasks=1
+      - --parallelism=1
+      - --cpu=1
+      - --memory=512Mi
+      - --set-env-vars=NODE_ENV=production,DB_POOL_MAX=2
+
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        scheduler_sa="jsc-pms-scheduler@${PROJECT_ID}.iam.gserviceaccount.com"
+        gcloud services enable cloudscheduler.googleapis.com --project="${PROJECT_ID}"
+        project_number="$(gcloud projects describe "${PROJECT_ID}" --format='value(projectNumber)')"
+        if ! gcloud iam service-accounts describe "$$scheduler_sa" --project="${PROJECT_ID}" >/dev/null 2>&1; then
+          gcloud iam service-accounts create jsc-pms-scheduler \
+            --display-name="JSC PMS email queue scheduler" \
+            --project="${PROJECT_ID}"
+        fi
+
+        gcloud iam service-accounts add-iam-policy-binding "$$scheduler_sa" \
+          --member="serviceAccount:service-$${project_number}@gcp-sa-cloudscheduler.iam.gserviceaccount.com" \
+          --role=roles/iam.serviceAccountTokenCreator \
+          --project="${PROJECT_ID}"
+
+        gcloud iam service-accounts add-iam-policy-binding "$$scheduler_sa" \
+          --member="serviceAccount:${SERVICE_ACCOUNT_EMAIL}" \
+          --role=roles/iam.serviceAccountUser \
+          --project="${PROJECT_ID}"
+
+        gcloud run jobs add-iam-policy-binding "${_EMAIL_WORKER_JOB}" \
+          --member="serviceAccount:$$scheduler_sa" \
+          --role=roles/run.invoker \
+          --region="${_REGION}" \
+          --project="${PROJECT_ID}"
+
+        scheduler_uri="https://run.googleapis.com/v2/projects/${PROJECT_ID}/locations/${_REGION}/jobs/${_EMAIL_WORKER_JOB}:run"
+        if gcloud scheduler jobs describe "${_SCHEDULER_JOB}" --location="${_REGION}" --project="${PROJECT_ID}" >/dev/null 2>&1; then
+          gcloud scheduler jobs update http "${_SCHEDULER_JOB}" \
+            --schedule="* * * * *" \
+            --time-zone=Etc/UTC \
+            --location="${_REGION}" \
+            --uri="$$scheduler_uri" \
+            --http-method=POST \
+            --oauth-service-account="$$scheduler_sa" \
+            --attempt-deadline=320s \
+            --message-body="{}" \
+            --project="${PROJECT_ID}"
+        else
+          gcloud scheduler jobs create http "${_SCHEDULER_JOB}" \
+            --schedule="* * * * *" \
+            --time-zone=Etc/UTC \
+            --location="${_REGION}" \
+            --uri="$$scheduler_uri" \
+            --http-method=POST \
+            --oauth-service-account="$$scheduler_sa" \
+            --attempt-deadline=320s \
+            --message-body="{}" \
+            --project="${PROJECT_ID}"
+        fi
+
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
+    entrypoint: gcloud
+    args:
+      - run
+      - services
+      - update
+      - ${_SERVICE_NAME}
+      - --image=${_IMAGE}:$SHORT_SHA
+      - --region=${_REGION}
+      - --project=$PROJECT_ID
+      - --max=${_MAX_INSTANCES}
+      - --remove-env-vars=DATABASE_URL
+      - --update-secrets=DATABASE_URL=${_DATABASE_SECRET}:latest
+      - --update-env-vars=REPORT_EXPORT_BUCKET=${_EXPORT_BUCKET}
+
+images:
+  - ${_IMAGE}:$SHORT_SHA
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+
+timeout: 1800s

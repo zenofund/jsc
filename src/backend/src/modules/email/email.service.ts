@@ -1,7 +1,8 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { DatabaseService } from '@common/database/database.service';
 import * as nodemailer from 'nodemailer';
 import * as crypto from 'crypto';
+import type { Transporter } from 'nodemailer';
 
 export interface EmailOptions {
   to: string;
@@ -14,35 +15,42 @@ export interface EmailOptions {
   metadata?: any;
 }
 
+interface ActiveSmtpConfig {
+  host: string;
+  port: number;
+  secure: boolean;
+  auth: {
+    user: string;
+    pass: string;
+  };
+  from: {
+    email: string;
+    name: string;
+  };
+}
+
 @Injectable()
-export class EmailService implements OnModuleInit {
+export class EmailService implements OnModuleDestroy {
   private readonly logger = new Logger(EmailService.name);
   private readonly encryptionKey = process.env.SMTP_ENCRYPTION_KEY || 'jsc-payroll-smtp-key-32-chars!';
   private readonly smtpConnectionTimeoutMs = 10_000;
   private readonly smtpGreetingTimeoutMs = 10_000;
   private readonly smtpSocketTimeoutMs = 20_000;
+  private transporter?: Transporter;
+  private transporterConfigKey?: string;
 
   constructor(private databaseService: DatabaseService) {}
 
-  async onModuleInit() {
-    await this.ensureEmailLogsTable();
-  }
-
-  private async ensureEmailLogsTable() {
-    try {
-      await this.databaseService.query(`
-        ALTER TABLE email_logs 
-        ADD COLUMN IF NOT EXISTS recipient_name VARCHAR(255)
-      `);
-    } catch (error: any) {
-      this.logger.warn(`Failed to ensure email logs schema: ${error?.message}`);
-    }
+  onModuleDestroy(): void {
+    this.transporter?.close();
+    this.transporter = undefined;
+    this.transporterConfigKey = undefined;
   }
 
   /**
    * Get active SMTP configuration
    */
-  async getActiveSmtpConfig() {
+  async getActiveSmtpConfig(): Promise<ActiveSmtpConfig | null> {
     const config = await this.databaseService.queryOne(
       `SELECT id, host, port, secure, username, password_encrypted, from_email, from_name
        FROM smtp_settings 
@@ -72,6 +80,29 @@ export class EmailService implements OnModuleInit {
     };
   }
 
+  private getTransporter(smtpConfig: ActiveSmtpConfig): Transporter {
+    const configKey = crypto.createHash('sha256').update(JSON.stringify(smtpConfig)).digest('hex');
+    if (this.transporter && this.transporterConfigKey === configKey) {
+      return this.transporter;
+    }
+
+    this.transporter?.close();
+    this.transporter = nodemailer.createTransport({
+      host: smtpConfig.host,
+      port: smtpConfig.port,
+      secure: smtpConfig.secure,
+      auth: smtpConfig.auth,
+      pool: true,
+      maxConnections: 2,
+      maxMessages: 100,
+      connectionTimeout: this.smtpConnectionTimeoutMs,
+      greetingTimeout: this.smtpGreetingTimeoutMs,
+      socketTimeout: this.smtpSocketTimeoutMs,
+    });
+    this.transporterConfigKey = configKey;
+    return this.transporter;
+  }
+
   /**
    * Send email using active SMTP configuration
    */
@@ -80,24 +111,16 @@ export class EmailService implements OnModuleInit {
       const smtpConfig = await this.getActiveSmtpConfig();
 
       if (!smtpConfig) {
+        this.transporter?.close();
+        this.transporter = undefined;
+        this.transporterConfigKey = undefined;
         this.logger.warn('No active SMTP configuration found');
         await this.logEmail(options, 'failed', 'No SMTP configuration');
         return false;
       }
 
-      // Create transporter
-      const transporter = nodemailer.createTransport({
-        host: smtpConfig.host,
-        port: smtpConfig.port,
-        secure: smtpConfig.secure,
-        auth: smtpConfig.auth,
-        connectionTimeout: this.smtpConnectionTimeoutMs,
-        greetingTimeout: this.smtpGreetingTimeoutMs,
-        socketTimeout: this.smtpSocketTimeoutMs,
-      });
-
       // Send email
-      const info = await transporter.sendMail({
+      const info = await this.getTransporter(smtpConfig).sendMail({
         from: `"${smtpConfig.from.name}" <${smtpConfig.from.email}>`,
         to: options.toName ? `"${options.toName}" <${options.to}>` : options.to,
         subject: options.subject,
@@ -157,8 +180,9 @@ export class EmailService implements OnModuleInit {
     batchName: string,
     month: string,
     year: number,
+    frontendUrl?: string,
   ): Promise<boolean> {
-    const html = this.getPayrollCompletionTemplate(name, batchName, month, year);
+    const html = this.getPayrollCompletionTemplate(name, batchName, month, year, frontendUrl);
 
     return this.sendEmail({
       to: email,
@@ -407,7 +431,14 @@ export class EmailService implements OnModuleInit {
     `.trim();
   }
 
-  private getPayrollCompletionTemplate(name: string, batchName: string, month: string, year: number): string {
+  private getPayrollCompletionTemplate(
+    name: string,
+    batchName: string,
+    month: string,
+    year: number,
+    frontendUrl?: string,
+  ): string {
+    const loginUrl = `${frontendUrl || process.env.FRONTEND_URL || 'http://localhost:5173'}/login`;
     return `
 <!DOCTYPE html>
 <html>
@@ -433,7 +464,7 @@ export class EmailService implements OnModuleInit {
     <p>Your payslip is now available in the system. Please log in to view and download your payslip.</p>
     
     <div style="text-align: center; margin: 30px 0;">
-      <a href="${process.env.FRONTEND_URL || 'http://localhost:5173'}/login" style="background-color: #008000; color: white; padding: 12px 30px; text-decoration: none; border-radius: 5px; display: inline-block; font-weight: bold;">View Payslip</a>
+      <a href="${loginUrl}" style="background-color: #008000; color: white; padding: 12px 30px; text-decoration: none; border-radius: 5px; display: inline-block; font-weight: bold;">View Payslip</a>
     </div>
   </div>
   

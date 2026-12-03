@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
 import { DatabaseService } from '../../common/database/database.service';
-import { EmailService } from '../email/email.service';
+import { EmailQueueService } from '../email/email-queue.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationsGateway } from '../notifications/notifications.gateway';
 import { NotificationType, NotificationCategory, NotificationPriority } from '../notifications/dto/notification.dto';
@@ -23,7 +23,7 @@ export class PayrollService {
 
   constructor(
     private databaseService: DatabaseService,
-    private emailService: EmailService,
+    private emailQueueService: EmailQueueService,
     private notificationsService: NotificationsService,
     private notificationsGateway: NotificationsGateway,
     private externalApiService: ExternalApiService,
@@ -34,13 +34,6 @@ export class PayrollService {
     private settingsService: SettingsService,
     private payeCalculator: PayeCalculatorService,
   ) {}
-
-  async onModuleInit() {
-    await this.ensureWorkflowApprovalsTable();
-    await this.ensurePayrollPaymentColumns();
-    await this.ensurePayrollBankColumns();
-    await this.ensurePayrollLockColumns();
-  }
 
   private addMonthsToPayrollMonth(payrollMonth: string, monthOffset: number) {
     const [yearPart, monthPart] = String(payrollMonth || '').split('-');
@@ -418,96 +411,6 @@ export class PayrollService {
     return { loanCount, cooperativeCount };
   }
 
-  private async ensurePayrollLockColumns() {
-    try {
-      await this.databaseService.query(`
-        ALTER TABLE payroll_batches 
-        ADD COLUMN IF NOT EXISTS locked_by UUID
-      `);
-      await this.databaseService.query(`
-        ALTER TABLE payroll_batches 
-        ADD COLUMN IF NOT EXISTS locked_at TIMESTAMP WITH TIME ZONE
-      `);
-    } catch (error: any) {
-      this.logger.warn(`Failed to ensure payroll lock columns: ${error?.message}`);
-    }
-  }
-
-  private async ensurePayrollBankColumns() {
-    try {
-      await this.databaseService.query(`
-        ALTER TABLE payroll_lines 
-        ADD COLUMN IF NOT EXISTS bank_name VARCHAR(100)
-      `);
-      await this.databaseService.query(`
-        ALTER TABLE payroll_lines 
-        ADD COLUMN IF NOT EXISTS account_number VARCHAR(20)
-      `);
-    } catch (error: any) {
-      this.logger.warn(`Failed to ensure payroll bank columns: ${error?.message}`);
-    }
-  }
-
-  private async ensureWorkflowApprovalsTable() {
-    try {
-      await this.databaseService.query(`CREATE EXTENSION IF NOT EXISTS pgcrypto`);
-      await this.databaseService.query(`
-        CREATE TABLE IF NOT EXISTS workflow_approvals (
-          id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-          payroll_batch_id UUID NOT NULL,
-          stage INTEGER NOT NULL,
-          stage_name VARCHAR(255) NOT NULL,
-          approver_role VARCHAR(100) NOT NULL,
-          approver_id UUID,
-          comments TEXT,
-          status VARCHAR(20) NOT NULL DEFAULT 'pending',
-          action_date TIMESTAMP WITH TIME ZONE,
-          created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-          updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-        )
-      `);
-      await this.databaseService.query(`
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_workflow_approvals_batch_stage
-        ON workflow_approvals(payroll_batch_id, stage)
-      `);
-      
-      // Ensure payroll_batches has current_approval_stage
-      await this.databaseService.query(`
-        ALTER TABLE payroll_batches 
-        ADD COLUMN IF NOT EXISTS current_approval_stage INTEGER DEFAULT 0
-      `);
-
-    } catch (error: any) {
-      this.logger.error(`Failed to ensure workflow_approvals table: ${error?.message}`);
-    }
-  }
-
-  private async ensurePayrollPaymentColumns() {
-    try {
-      await this.databaseService.query(`
-        ALTER TABLE payroll_batches 
-        ADD COLUMN IF NOT EXISTS payment_reference VARCHAR(100)
-      `);
-      await this.databaseService.query(`
-        ALTER TABLE payroll_batches 
-        ADD COLUMN IF NOT EXISTS payment_executed_by UUID
-      `);
-      await this.databaseService.query(`
-        ALTER TABLE payroll_batches 
-        ADD COLUMN IF NOT EXISTS payment_executed_at TIMESTAMP WITH TIME ZONE
-      `);
-      await this.databaseService.query(`
-        ALTER TABLE payroll_batches 
-        ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-      `);
-      await this.databaseService.query(`
-        ALTER TABLE payroll_batches 
-        ADD COLUMN IF NOT EXISTS payment_status VARCHAR(20)
-      `);
-    } catch (error: any) {
-      this.logger.warn(`Failed to ensure payroll payment columns: ${error?.message}`);
-    }
-  }
   /**
    * Reduce a grade level token to a single canonical form so that exclusion
    * rules configured in System Config always match the staff record regardless
@@ -1596,7 +1499,7 @@ export class PayrollService {
 
       // Update batch totals
       await client.query(
-        `UPDATE payroll_batches 
+        `UPDATE payroll_batches
          SET total_staff = $1, total_gross = $2, total_deductions = $3, total_net = $4, updated_at = NOW()
          WHERE id = $5`,
         [staff.length, totalGross, totalDeductions, totalNet, batchId],
@@ -1681,9 +1584,6 @@ export class PayrollService {
     if (workflow.length === 0) {
       throw new BadRequestException('Approval workflow is not configured. Please contact administrator.');
     }
-
-    // Ensure workflow_approvals table exists
-    await this.ensureWorkflowApprovalsTable();
 
     // Create approval stages
     try {
@@ -2086,13 +1986,12 @@ export class PayrollService {
         [userId, batchId],
       );
 
-      return loanResults;
+      const emailJobsQueued = await this.emailQueueService.enqueuePayrollCompletionEmails(batchId, client);
+      return { ...loanResults, emailJobsQueued };
     });
 
     this.logger.log(`Batch ${batchId} locked by user ${userId}`);
-
-    // Send payroll completion emails to all staff
-    this.sendPayrollCompletionEmails(batchId);
+    this.logger.log(`Queued ${loanPostingResult.emailJobsQueued} payroll completion emails for batch ${batchId}`);
 
     // Trigger webhook for external systems
     this.triggerPayrollCompletedWebhook(batchId);
@@ -2284,73 +2183,6 @@ export class PayrollService {
       this.logger.log(`External deductions processed for batch ${batchId}`);
     } catch (error) {
       this.logger.error(`Failed to process external deductions: ${error.message}`);
-    }
-  }
-
-  /**
-   * Send payroll completion emails to all staff in batch
-   */
-  private async sendPayrollCompletionEmails(batchId: string) {
-    try {
-      const batch = await this.findOne(batchId);
-      
-      // Get all staff in this payroll batch with their email addresses
-      const staff = await this.databaseService.query(
-        `SELECT pl.staff_id, pl.staff_name, s.email
-         FROM payroll_lines pl
-         JOIN staff s ON pl.staff_id = s.id
-         WHERE pl.payroll_batch_id = $1 AND s.email IS NOT NULL`,
-        [batchId],
-      );
-
-      if (staff.length === 0) {
-        this.logger.warn(`No staff with email addresses found for batch ${batchId}`);
-        return;
-      }
-
-      // Parse month and year from payroll_month (format: YYYY-MM)
-      if (!batch.payroll_month) {
-          this.logger.warn(`Batch ${batchId} has no payroll_month set. Skipping email notification.`);
-          return;
-      }
-      const parts = batch.payroll_month.split('-');
-      if (parts.length !== 2) {
-          this.logger.warn(`Batch ${batchId} has invalid payroll_month format: ${batch.payroll_month}. Skipping email notification.`);
-          return;
-      }
-      const [year, month] = parts;
-      const monthNames = ['January', 'February', 'March', 'April', 'May', 'June',
-                          'July', 'August', 'September', 'October', 'November', 'December'];
-      const monthName = monthNames[parseInt(month) - 1];
-
-      // Send emails (asynchronously, don't wait)
-      // Use Promise.allSettled to ensure all emails are attempted
-      const emailPromises = staff.map(async (staffMember) => {
-        if (!staffMember.email) return;
-        
-        try {
-          await this.emailService.sendPayrollCompletionEmail(
-            staffMember.email,
-            staffMember.staff_name,
-            batch.batch_number,
-            monthName,
-            parseInt(year),
-          );
-        } catch (error) {
-          this.logger.error(`Failed to send payroll email to ${staffMember.email}: ${error.message}`);
-        }
-      });
-      
-      // Fire and forget, or await if critical. Since this is in lockBatch, we probably don't want to block too long.
-      // But we should catch errors at the top level.
-      Promise.allSettled(emailPromises).then(() => {
-          this.logger.log(`Payroll completion emails processing finished for ${staff.length} staff members`);
-      });
-
-      this.logger.log(`Payroll completion emails queued for ${staff.length} staff members`);
-    } catch (error) {
-      this.logger.error(`Failed to send payroll completion emails: ${error.message}`);
-      // Do NOT throw error here, so lockBatch can continue even if emails fail
     }
   }
 
@@ -2647,38 +2479,17 @@ export class PayrollService {
       throw new BadRequestException('Payment already completed for this batch');
     }
 
-    await this.ensurePayrollPaymentColumns();
-    try {
-      await this.databaseService.query(
-        `UPDATE payroll_batches 
-         SET status = 'paid',
-             payment_status = 'completed',
-             payment_reference = $1,
-             payment_executed_by = $2,
-             payment_executed_at = NOW(),
-             updated_at = NOW()
-         WHERE id = $3`,
-        [reference, userId, id],
-      );
-    } catch (error: any) {
-      // Attempt to fix missing columns and retry
-      if ((error?.message || '').includes('does not exist')) {
-        await this.ensurePayrollPaymentColumns();
-        await this.databaseService.query(
-          `UPDATE payroll_batches 
-           SET status = 'paid',
-               payment_status = 'completed',
-               payment_reference = $1,
-               payment_executed_by = $2,
-               payment_executed_at = NOW(),
-               updated_at = NOW()
-           WHERE id = $3`,
-          [reference, userId, id],
-        );
-      } else {
-        throw error;
-      }
-    }
+    await this.databaseService.query(
+      `UPDATE payroll_batches
+       SET status = 'paid',
+           payment_status = 'completed',
+           payment_reference = $1,
+           payment_executed_by = $2,
+           payment_executed_at = NOW(),
+           updated_at = NOW()
+       WHERE id = $3`,
+      [reference, userId, id],
+    );
 
     // Audit log
     await this.auditService.log({

@@ -203,11 +203,25 @@ export class ReportsController {
     if (!execution.file_path) {
       throw new BadRequestException('No export file is available for this execution');
     }
+    const isCloudStorageFile = execution.file_path.startsWith('gs://');
+    const fileName = execution.file_path.split(/[\\/]/).pop() || `report-${executionId}`;
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    if (isCloudStorageFile) {
+      const extension = fileName.split('.').pop()?.toLowerCase();
+      res.setHeader(
+        'Content-Type',
+        extension === 'pdf'
+          ? 'application/pdf'
+          : extension === 'xls'
+            ? 'application/vnd.ms-excel'
+            : 'text/csv; charset=utf-8',
+      );
+      return new StreamableFile(await this.reportsService.openExportFile(execution.file_path));
+    }
+
     if (!existsSync(execution.file_path)) {
       throw new NotFoundException('The generated export file could not be found');
     }
-    const fileName = execution.file_path.split(/[\\/]/).pop() || `report-${executionId}`;
-    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
     return new StreamableFile(createReadStream(execution.file_path));
   }
 

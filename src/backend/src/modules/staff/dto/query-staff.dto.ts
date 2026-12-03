@@ -1,4 +1,4 @@
-import { IsOptional, IsString, IsNumber, IsEnum, IsUUID, Min, Matches } from 'class-validator';
+import { IsOptional, IsString, IsNumber, IsEnum, IsUUID, Min, Max, Matches } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -10,10 +10,11 @@ export class QueryStaffDto {
   @IsOptional()
   page?: number = 1;
 
-  @ApiPropertyOptional({ default: 20 })
+  @ApiPropertyOptional({ default: 20, maximum: 100 })
   @Type(() => Number)
   @IsNumber()
   @Min(1)
+  @Max(100)
   @IsOptional()
   limit?: number = 20;
 

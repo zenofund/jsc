@@ -1,15 +1,15 @@
-import { Injectable, OnModuleInit, Logger } from '@nestjs/common';
+import { Injectable, OnModuleDestroy, OnModuleInit, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Pool } from 'pg';
 
 @Injectable()
-export class DatabaseService implements OnModuleInit {
+export class DatabaseService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(DatabaseService.name);
-  private pool: Pool;
+  private pool!: Pool;
 
   constructor(private configService: ConfigService) {}
 
-  async onModuleInit() {
+  async onModuleInit(): Promise<void> {
     // Initialize PostgreSQL pool for direct database access
     const databaseUrl = this.configService.get<string>('DATABASE_URL');
     
@@ -18,8 +18,16 @@ export class DatabaseService implements OnModuleInit {
       throw new Error('DATABASE_URL must be set');
     }
 
+    const poolMax = Number(this.configService.get<string>('DB_POOL_MAX', '5'));
+    if (!Number.isInteger(poolMax) || poolMax < 1 || poolMax > 10) {
+      throw new Error('DB_POOL_MAX must be an integer between 1 and 10');
+    }
+
     this.pool = new Pool({
       connectionString: databaseUrl,
+      max: poolMax,
+      connectionTimeoutMillis: 10_000,
+      idleTimeoutMillis: 10_000,
       ssl: {
         rejectUnauthorized: false,
       },
@@ -36,6 +44,13 @@ export class DatabaseService implements OnModuleInit {
     }
 
     this.logger.log('✅ Database service initialized');
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    if (this.pool) {
+      await this.pool.end();
+      this.logger.log('PostgreSQL connection pool closed');
+    }
   }
 
   /**
