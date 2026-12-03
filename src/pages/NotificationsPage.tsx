@@ -61,15 +61,7 @@ export default function NotificationsPage() {
     try {
       const allNotifications = await notificationAPI.getUserNotifications(user.id, user.role);
       setNotifications(allNotifications);
-      
-      // Calculate stats
-      const unreadCount = await notificationAPI.getUnreadCount(user.id, user.role);
-      setStats({
-        total: allNotifications.length,
-        unread: unreadCount,
-        urgent: allNotifications.filter(n => n.priority === 'urgent').length,
-        actionRequired: allNotifications.filter(n => n.category === 'action_required' && !n.is_read).length,
-      });
+      setStats(await notificationAPI.getNotificationStats(user.id, user.role));
     } catch (error) {
       console.error('Failed to fetch notifications:', error);
       toast.error('Failed to load notifications');

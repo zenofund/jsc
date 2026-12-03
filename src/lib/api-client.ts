@@ -1736,15 +1736,23 @@ export const notificationAPI = {
 
   // Get unread count for a user
   async getUnreadCount(userId: string, userRole: string): Promise<number> {
-    try {
-      const result = await makeApiRequest('/notifications/unread-count');
-      // Handle both { unreadCount: 5 } and { count: 5 } formats for backward compatibility
-      const count = result.unreadCount !== undefined ? result.unreadCount : (result.count || 0);
-      return typeof count === 'string' ? parseInt(count, 10) : count;
-    } catch (error) {
-      console.error('Error fetching unread count:', error);
-      return 0;
+    const result = await makeApiRequest('/notifications/unread-count', { cache: 'no-store' });
+    const count = result?.unreadCount ?? result?.count;
+    const parsedCount = Number(count);
+    if (!Number.isSafeInteger(parsedCount) || parsedCount < 0) {
+      throw new Error('The unread notification count response is invalid.');
     }
+    return parsedCount;
+  },
+
+  // Get counts across all notifications, independent of the list page limit
+  async getNotificationStats(userId: string, userRole: string): Promise<{
+    total: number;
+    unread: number;
+    urgent: number;
+    actionRequired: number;
+  }> {
+    return makeApiRequest('/notifications/stats', { cache: 'no-store' });
   },
 
   // Mark notification as read

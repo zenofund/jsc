@@ -8,7 +8,8 @@ import {
   Param, 
   Query, 
   Request,
-  UseGuards 
+  UseGuards,
+  Header,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { NotificationsService } from './notifications.service';
@@ -125,10 +126,22 @@ export class NotificationsController {
   }
 
   /**
+   * Get notification summary counts without the list endpoint's page limit
+   * GET /api/v1/notifications/stats
+   */
+  @Get('stats')
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Get notification totals for the current user' })
+  getUserNotificationStats(@Request() req) {
+    return this.notificationsService.getUserNotificationStats(req.user.userId, req.user.role);
+  }
+
+  /**
    * Get unread notification count
    * GET /api/v1/notifications/unread-count
    */
   @Get('unread-count')
+  @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Get unread notification count for current user' })
   getUnreadCount(@Request() req) {
     return this.notificationsService.getUnreadCount(req.user.userId, req.user.role);

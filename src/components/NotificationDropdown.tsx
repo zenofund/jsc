@@ -66,23 +66,12 @@ export function NotificationDropdown({ onNavigate }: NotificationDropdownProps) 
       console.log('Fetched notifications:', allNotifications);
       setNotifications(allNotifications);
       
-      // Get count from API, but fallback to local count if API returns 0 but we have unread items
-      let count = 0;
       try {
-        count = await notificationAPI.getUnreadCount(user.id, user.role);
-      } catch (e) {
-        console.warn('Failed to fetch unread count, calculating from list', e);
+        const count = await notificationAPI.getUnreadCount(user.id, user.role);
+        setUnreadCount(count);
+      } catch (error) {
+        console.warn('Failed to fetch unread notification count:', error);
       }
-      
-      const localUnreadCount = allNotifications.filter(n => !n.is_read).length;
-      
-      // Use the larger of the two to ensure we don't miss notifications
-      // (API might know about more notifications than the limit of 100 returned in list)
-      // But if API returns 0 and we have unread items, definitely use local.
-      const finalCount = count > 0 ? count : localUnreadCount;
-      
-      console.log('Unread count - API:', count, 'Local:', localUnreadCount, 'Final:', finalCount);
-      setUnreadCount(finalCount);
     } catch (error) {
       console.error('Failed to fetch notifications:', error);
     } finally {

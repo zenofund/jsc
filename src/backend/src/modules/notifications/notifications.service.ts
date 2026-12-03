@@ -385,19 +385,41 @@ export class NotificationsService {
   }
 
   /**
-   * Get unread count for a user
+   * Get notification counts for a user without the list endpoint's page limit
    */
-  async getUnreadCount(userId: string, userRole: string) {
-    const result = await this.databaseService.queryOne<{ count: string }>(
-      `SELECT COUNT(*) as count FROM notifications 
+  async getUserNotificationStats(userId: string, userRole: string) {
+    const result = await this.databaseService.queryOne<{
+      total: string;
+      unread: string;
+      urgent: string;
+      action_required: string;
+    }>(
+      `SELECT
+         COUNT(*)::text AS total,
+         COUNT(*) FILTER (WHERE is_read = false)::text AS unread,
+         COUNT(*) FILTER (WHERE priority = 'urgent')::text AS urgent,
+         COUNT(*) FILTER (WHERE category = 'action_required' AND is_read = false)::text AS action_required
+       FROM notifications
        WHERE (recipient_id = $1 OR recipient_id = 'all')
          AND (recipient_role IS NULL OR recipient_role = $2)
-         AND is_read = false
          AND (expires_at IS NULL OR expires_at > NOW())`,
       [userId, userRole],
     );
 
-    return { unreadCount: parseInt(result?.count || '0') };
+    return {
+      total: Number(result?.total || 0),
+      unread: Number(result?.unread || 0),
+      urgent: Number(result?.urgent || 0),
+      actionRequired: Number(result?.action_required || 0),
+    };
+  }
+
+  /**
+   * Get unread count for a user
+   */
+  async getUnreadCount(userId: string, userRole: string) {
+    const stats = await this.getUserNotificationStats(userId, userRole);
+    return { unreadCount: stats.unread };
   }
 
   /**

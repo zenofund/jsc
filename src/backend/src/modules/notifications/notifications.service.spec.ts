@@ -10,9 +10,10 @@ import {
 import { NotificationsService } from './notifications.service';
 
 describe('NotificationsService resource bounds', () => {
-  const createService = (query: jest.Mock, clientQuery: jest.Mock) => {
+  const createService = (query: jest.Mock, clientQuery: jest.Mock, queryOne = jest.fn()) => {
     const databaseService = {
       query,
+      queryOne,
       transaction: jest.fn(
         async (callback: (client: { query: jest.Mock }) => Promise<unknown>) =>
           callback({ query: clientQuery }),
@@ -71,5 +72,29 @@ describe('NotificationsService resource bounds', () => {
     await service.bulkCreate(dto);
 
     expect(maxActivePushLookups).toBe(5);
+  });
+
+  it('returns notification statistics beyond the 100-item list limit', async () => {
+    const query = jest.fn();
+    const clientQuery = jest.fn();
+    const queryOne = jest.fn().mockResolvedValue({
+      total: '245',
+      unread: '180',
+      urgent: '12',
+      action_required: '8',
+    });
+    const { service } = createService(query, clientQuery, queryOne);
+
+    await expect(service.getUserNotificationStats('user-1', 'approver')).resolves.toEqual({
+      total: 245,
+      unread: 180,
+      urgent: 12,
+      actionRequired: 8,
+    });
+    expect(queryOne).toHaveBeenCalledWith(
+      expect.stringContaining('COUNT(*) FILTER'),
+      ['user-1', 'approver'],
+    );
+    expect(queryOne.mock.calls[0][0]).not.toContain('LIMIT 100');
   });
 });
