@@ -61,13 +61,19 @@ describe('EmailQueueService', () => {
     };
     databaseService.transaction.mockImplementation((callback) => callback(client));
 
-    await expect(service.claimBatch(10)).resolves.toEqual(jobs);
+    await expect(service.claimBatch('batch-id', 10)).resolves.toEqual(jobs);
 
+    expect(client.query).toHaveBeenNthCalledWith(
+      4,
+      expect.stringContaining('AND payroll_batch_id = $1'),
+      ['batch-id'],
+    );
     expect(client.query).toHaveBeenNthCalledWith(
       5,
       expect.stringContaining('FOR UPDATE SKIP LOCKED'),
-      [1],
+      ['batch-id', 1],
     );
+    expect(client.query.mock.calls[4][0]).toContain('payroll_batch_id = $1');
     expect(client.query).toHaveBeenNthCalledWith(
       6,
       expect.stringContaining('resend_email_rate_reservations'),
@@ -84,7 +90,7 @@ describe('EmailQueueService', () => {
     };
     databaseService.transaction.mockImplementation((callback) => callback(client));
 
-    await expect(service.claimBatch(10)).resolves.toEqual([]);
+    await expect(service.claimBatch('batch-id', 10)).resolves.toEqual([]);
     expect(client.query).toHaveBeenCalledTimes(3);
   });
 });

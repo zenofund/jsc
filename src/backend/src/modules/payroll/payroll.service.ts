@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
 import { DatabaseService } from '../../common/database/database.service';
 import { EmailQueueService } from '../email/email-queue.service';
+import { EmailQueueProcessorService } from '../email/email-queue-processor.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationsGateway } from '../notifications/notifications.gateway';
 import { NotificationType, NotificationCategory, NotificationPriority } from '../notifications/dto/notification.dto';
@@ -24,6 +25,7 @@ export class PayrollService {
   constructor(
     private databaseService: DatabaseService,
     private emailQueueService: EmailQueueService,
+    private emailQueueProcessor: EmailQueueProcessorService,
     private notificationsService: NotificationsService,
     private notificationsGateway: NotificationsGateway,
     private externalApiService: ExternalApiService,
@@ -34,6 +36,15 @@ export class PayrollService {
     private settingsService: SettingsService,
     private payeCalculator: PayeCalculatorService,
   ) {}
+
+  private async processQueuedApprovalEmails(batchId: string): Promise<void> {
+    try {
+      await this.emailQueueProcessor.processPending(batchId);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Failed to process payroll approval email queue: ${message}`);
+    }
+  }
 
   private addMonthsToPayrollMonth(payrollMonth: string, monthOffset: number) {
     const [yearPart, monthPart] = String(payrollMonth || '').split('-');
@@ -1585,6 +1596,8 @@ export class PayrollService {
       throw new BadRequestException('Approval workflow is not configured. Please contact administrator.');
     }
 
+    let hasQueuedApprovalEmails = false;
+
     // Create approval stages
     try {
       await this.databaseService.transaction(async (client) => {
@@ -1618,11 +1631,16 @@ export class PayrollService {
             approvalRoleAliases(firstStage.role),
             client,
           );
+          hasQueuedApprovalEmails = true;
         }
       });
     } catch (err: any) {
       this.logger.error(`Failed to create workflow approvals: ${err?.message}`);
       throw new BadRequestException(`Failed to create approval stages: ${err?.message || 'invalid configuration'}`);
+    }
+
+    if (hasQueuedApprovalEmails) {
+      await this.processQueuedApprovalEmails(batchId);
     }
 
     // Send notifications to first stage approvers
@@ -1754,6 +1772,8 @@ export class PayrollService {
       }
     }
 
+    let hasQueuedApprovalEmails = false;
+
     try {
       await this.databaseService.transaction(async (client) => {
         this.logger.log(`Starting transaction for approval...`);
@@ -1826,6 +1846,7 @@ export class PayrollService {
               approvalRoleAliases(nextStage.approver_role),
               client,
             );
+            hasQueuedApprovalEmails = true;
             this.logger.log(`Moved to next stage: ${nextStage.stage}`);
           }
         }
@@ -1833,6 +1854,10 @@ export class PayrollService {
     } catch (e) {
       this.logger.error(`Transaction failed: ${e.message}`, e.stack);
       throw e;
+    }
+
+    if (hasQueuedApprovalEmails) {
+      await this.processQueuedApprovalEmails(batchId);
     }
 
     this.logger.log(`Batch ${batchId} ${action} by user ${userId}`);

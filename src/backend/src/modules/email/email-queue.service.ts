@@ -67,7 +67,7 @@ export class EmailQueueService {
     return Number(result?.count || 0);
   }
 
-  async claimBatch(limit = 10): Promise<PayrollApprovalEmailJob[]> {
+  async claimBatch(payrollBatchId: string, limit = 10): Promise<PayrollApprovalEmailJob[]> {
     const batchLimit = Math.max(0, Math.min(20, Math.trunc(limit)));
     if (batchLimit === 0) return [];
 
@@ -92,9 +92,11 @@ export class EmailQueueService {
              last_error = COALESCE(last_error, 'Worker lease expired after the final attempt.'),
              updated_at = NOW()
          WHERE email_type = 'payroll_approval'
+           AND payroll_batch_id = $1
            AND status = 'processing'
            AND locked_until <= NOW()
            AND attempts >= max_attempts`,
+        [payrollBatchId],
       );
 
       const { rows } = await client.query(
@@ -102,6 +104,7 @@ export class EmailQueueService {
            SELECT id
            FROM email_queue
            WHERE email_type = 'payroll_approval'
+             AND payroll_batch_id = $1
              AND attempts < max_attempts
              AND (
                (status = 'pending' AND available_at <= NOW())
@@ -109,7 +112,7 @@ export class EmailQueueService {
              )
            ORDER BY available_at, id
            FOR UPDATE SKIP LOCKED
-           LIMIT $1
+           LIMIT $2
          )
          UPDATE email_queue q
          SET status = 'processing',
@@ -119,7 +122,7 @@ export class EmailQueueService {
          FROM candidates
          WHERE q.id = candidates.id
          RETURNING q.id, q.payroll_batch_id, q.recipient_email, q.payload, q.attempts, q.max_attempts`,
-        [Math.min(batchLimit, remaining)],
+        [payrollBatchId, Math.min(batchLimit, remaining)],
       );
 
       if (rows.length > 0) {

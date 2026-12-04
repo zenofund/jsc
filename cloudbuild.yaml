@@ -7,7 +7,6 @@ substitutions:
   _DATABASE_SECRET: jsc-pms-database-url
   _EXPORT_BUCKET: jsc-pms-report-exports
   _MIGRATION_JOB: jsc-pms-migrate
-  _EMAIL_WORKER_JOB: jsc-pms-email-worker
   _RESEND_API_SECRET: resend-api-key
 
 steps:
@@ -62,28 +61,6 @@ steps:
     entrypoint: gcloud
     args:
       - run
-      - jobs
-      - deploy
-      - ${_EMAIL_WORKER_JOB}
-      - --image=${_IMAGE}:$SHORT_SHA
-      - --region=${_REGION}
-      - --project=$PROJECT_ID
-      - --service-account=${_RUN_SERVICE_ACCOUNT}
-      - --command=node
-      - --args=dist/email-queue-worker.js
-      - --set-secrets=DATABASE_URL=${_DATABASE_SECRET}:latest,RESEND_API_KEY=${_RESEND_API_SECRET}:latest
-      - --max-retries=0
-      - --task-timeout=900s
-      - --tasks=1
-      - --parallelism=1
-      - --cpu=1
-      - --memory=512Mi
-      - --update-env-vars=NODE_ENV=production,DB_POOL_MAX=2
-
-  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
-    entrypoint: gcloud
-    args:
-      - run
       - services
       - update
       - ${_SERVICE_NAME}
@@ -92,7 +69,7 @@ steps:
       - --project=$PROJECT_ID
       - --max=${_MAX_INSTANCES}
       - --remove-env-vars=DATABASE_URL
-      - --update-secrets=DATABASE_URL=${_DATABASE_SECRET}:latest
+      - --update-secrets=DATABASE_URL=${_DATABASE_SECRET}:latest,RESEND_API_KEY=${_RESEND_API_SECRET}:latest
       - --update-env-vars=REPORT_EXPORT_BUCKET=${_EXPORT_BUCKET}
 
   - name: gcr.io/google.com/cloudsdktool/cloud-sdk
