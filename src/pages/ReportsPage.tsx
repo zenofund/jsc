@@ -51,6 +51,12 @@ export function ReportsPage() {
     return Number.isFinite(num) ? num : 0;
   };
 
+  const sumAmountColumn = (lines: any[], key: string) => lines.reduce((sum, line) => {
+    const raw = line?.[key];
+    const amount = typeof raw === 'number' ? raw : Number(String(raw ?? '').replace(/,/g, ''));
+    return sum + (Number.isFinite(amount) ? amount : 0);
+  }, 0);
+
   const formatScheduleGradeLevel = (value: unknown) => {
     const grade = String(value ?? '').trim();
     if (!grade) return '';
@@ -287,6 +293,24 @@ export function ReportsPage() {
           total_deductions: formatAmount(line.total_deductions),
           net_pay: formatAmount(line.net_pay),
         }));
+        const totalsRow = {
+          staff_number: '',
+          staff_name: 'TOTAL',
+          basic_salary: formatAmount(sumAmountColumn(reportData.lines || [], 'basic_salary')),
+          total_allowances: formatAmount(sumAmountColumn(reportData.lines || [], 'total_allowances')),
+          gross_pay: formatAmount(sumAmountColumn(reportData.lines || [], 'gross_pay')),
+          total_deductions: formatAmount(sumAmountColumn(reportData.lines || [], 'total_deductions')),
+          net_pay: formatAmount(sumAmountColumn(reportData.lines || [], 'net_pay')),
+        };
+        const emptyRow = {
+          staff_number: '',
+          staff_name: '',
+          basic_salary: '',
+          total_allowances: '',
+          gross_pay: '',
+          total_deductions: '',
+          net_pay: '',
+        };
 
         exportSpreadsheet({
           title: `Payroll Report - ${selectedMonth}`,
@@ -309,11 +333,12 @@ export function ReportsPage() {
             { key: 'total_deductions', label: 'Total Deductions' },
             { key: 'net_pay', label: 'Net Pay' },
           ],
-          rows,
+          rows: [...rows, emptyRow, totalsRow],
         });
 
       } else if (activeTab === 'bank-schedule') {
         const totals = reportData?.totals || {};
+        const scheduleLines = (reportData?.groups || []).flatMap((group: any) => group.lines || []);
         const rows = (reportData?.groups || []).flatMap((group: any) =>
           (group.lines || []).map((line: any) => ({
             group_label: group.group_label,
@@ -331,6 +356,33 @@ export function ReportsPage() {
             net_pay: formatAmount(line.net_pay || 0),
           })),
         );
+        const emptyRow = {
+          group_label: '',
+          bank_name: '',
+          staff_number: '',
+          staff_name: '',
+          grade_level: '',
+          account_number: '',
+          ...Object.fromEntries(scheduleComponentColumns.map(({ key }) => [key, ''])),
+          gross_pay: '',
+          total_deductions: '',
+          net_pay: '',
+        };
+        const totalsRow = {
+          group_label: '',
+          bank_name: '',
+          staff_number: '',
+          staff_name: 'TOTAL',
+          grade_level: '',
+          account_number: '',
+          ...Object.fromEntries(scheduleComponentColumns.map(({ key }) => [
+            key,
+            formatAmount(sumAmountColumn(scheduleLines, key)),
+          ])),
+          gross_pay: formatAmount(sumAmountColumn(scheduleLines, 'gross_pay')),
+          total_deductions: formatAmount(sumAmountColumn(scheduleLines, 'total_deductions')),
+          net_pay: formatAmount(sumAmountColumn(scheduleLines, 'net_pay')),
+        };
 
         exportSpreadsheet({
           title: `Payroll E-Mandate Schedule - ${selectedMonth}`,
@@ -360,7 +412,7 @@ export function ReportsPage() {
             { key: 'total_deductions', label: 'Deductions' },
             { key: 'net_pay', label: 'Net Pay' },
           ],
-          rows,
+          rows: [...rows, emptyRow, totalsRow],
         });
       } else if (activeTab === 'variance') {
         const allowanceColumns = reportData.allowance_columns || [];
@@ -496,6 +548,31 @@ export function ReportsPage() {
         total_deductions: formatAmount(line.total_deductions || 0),
         net_pay: formatAmount(line.net_pay || 0),
       }));
+      const emptyRow = {
+        bank_name: '',
+        staff_number: '',
+        staff_name: '',
+        grade_level: '',
+        account_number: '',
+        ...Object.fromEntries(scheduleComponentColumns.map(({ key }) => [key, ''])),
+        gross_pay: '',
+        total_deductions: '',
+        net_pay: '',
+      };
+      const totalsRow = {
+        bank_name: '',
+        staff_number: '',
+        staff_name: 'TOTAL',
+        grade_level: '',
+        account_number: '',
+        ...Object.fromEntries(scheduleComponentColumns.map(({ key }) => [
+          key,
+          formatAmount(sumAmountColumn(selectedBank.lines || [], key)),
+        ])),
+        gross_pay: formatAmount(sumAmountColumn(selectedBank.lines || [], 'gross_pay')),
+        total_deductions: formatAmount(sumAmountColumn(selectedBank.lines || [], 'total_deductions')),
+        net_pay: formatAmount(sumAmountColumn(selectedBank.lines || [], 'net_pay')),
+      };
 
       exportSpreadsheet({
         title: `Payroll E-Mandate Schedule - ${selectedMonth} (${String(selectedScheduleLabel || scheduleGroupLabel)})`,
@@ -521,7 +598,7 @@ export function ReportsPage() {
           { key: 'total_deductions', label: 'Deductions' },
           { key: 'net_pay', label: 'Net Pay' },
         ],
-        rows,
+        rows: [...rows, emptyRow, totalsRow],
       });
 
       showToast('success', `${scheduleGroupLabel} report exported successfully`);
@@ -566,7 +643,8 @@ export function ReportsPage() {
           subheader: { fontSize: 12, alignment: 'center', margin: [0, 0, 0, 2] },
           generated: { fontSize: 10, alignment: 'center', margin: [0, 0, 0, 10], color: '#666666' },
           tableHeader: { bold: true, color: 'white', fontSize: 10 },
-          tableCell: { fontSize: 9 }
+          tableCell: { fontSize: 9 },
+          tableTotal: { fontSize: 9, bold: true }
         },
         defaultStyle: { fontSize: 10, font: 'Roboto' }
       };
@@ -665,7 +743,8 @@ export function ReportsPage() {
           ]
         ];
 
-        (reportData.lines || []).forEach((line: any) => {
+        const payrollLines = reportData.lines || [];
+        payrollLines.forEach((line: any) => {
           tableBody.push([
             { text: line.staff_number || 'N/A', style: 'tableCell' },
             { text: line.staff_name || 'N/A', style: 'tableCell' },
@@ -676,6 +755,15 @@ export function ReportsPage() {
             { text: formatPDFCurrency(line.net_pay || 0), style: 'tableCell', alignment: 'right' }
           ]);
         });
+        tableBody.push([
+          { text: '', style: 'tableTotal' },
+          { text: 'TOTAL', style: 'tableTotal' },
+          { text: formatPDFCurrency(sumAmountColumn(payrollLines, 'basic_salary')), style: 'tableTotal', alignment: 'right' },
+          { text: formatPDFCurrency(sumAmountColumn(payrollLines, 'total_allowances')), style: 'tableTotal', alignment: 'right' },
+          { text: formatPDFCurrency(sumAmountColumn(payrollLines, 'gross_pay')), style: 'tableTotal', alignment: 'right' },
+          { text: formatPDFCurrency(sumAmountColumn(payrollLines, 'total_deductions')), style: 'tableTotal', alignment: 'right' },
+          { text: formatPDFCurrency(sumAmountColumn(payrollLines, 'net_pay')), style: 'tableTotal', alignment: 'right' }
+        ]);
 
         docDefinition.content.push({
           table: {
@@ -750,7 +838,8 @@ export function ReportsPage() {
             ],
           ];
 
-          (group.lines || []).forEach((line: any) => {
+          const groupLines = group.lines || [];
+          groupLines.forEach((line: any) => {
             tableBody.push([
               ...(bankScheduleGrouping === 'bank_group' ? [{ text: line.bank_name || group.bank_name || 'N/A', style: 'tableCell' }] : []),
               { text: line.staff_number || 'N/A', style: 'tableCell' },
@@ -767,6 +856,21 @@ export function ReportsPage() {
               { text: formatPDFCurrency(line.net_pay || 0), style: 'tableCell', alignment: 'right' },
             ]);
           });
+          tableBody.push([
+            ...(bankScheduleGrouping === 'bank_group' ? [{ text: '', style: 'tableTotal' }] : []),
+            { text: '', style: 'tableTotal' },
+            { text: 'TOTAL', style: 'tableTotal' },
+            { text: '', style: 'tableTotal' },
+            { text: '', style: 'tableTotal' },
+            ...scheduleComponentColumns.map(({ key }) => ({
+              text: formatPDFCurrency(sumAmountColumn(groupLines, key)),
+              style: 'tableTotal',
+              alignment: 'right',
+            })),
+            { text: formatPDFCurrency(sumAmountColumn(groupLines, 'gross_pay')), style: 'tableTotal', alignment: 'right' },
+            { text: formatPDFCurrency(sumAmountColumn(groupLines, 'total_deductions')), style: 'tableTotal', alignment: 'right' },
+            { text: formatPDFCurrency(sumAmountColumn(groupLines, 'net_pay')), style: 'tableTotal', alignment: 'right' },
+          ]);
 
           docDefinition.content.push({
             table: {
@@ -959,7 +1063,8 @@ export function ReportsPage() {
           subheader: { fontSize: 12, alignment: 'center', margin: [0, 0, 0, 2] },
           generated: { fontSize: 10, alignment: 'center', margin: [0, 0, 0, 10], color: '#666666' },
           tableHeader: { bold: true, color: 'white', fontSize: 10 },
-          tableCell: { fontSize: 9 }
+          tableCell: { fontSize: 9 },
+          tableTotal: { fontSize: 9, bold: true }
         },
         defaultStyle: { fontSize: 10, font: 'Roboto' }
       };
@@ -1015,7 +1120,8 @@ export function ReportsPage() {
         ],
       ];
 
-      (selectedBank.lines || []).forEach((line: any) => {
+      const selectedLines = selectedBank.lines || [];
+      selectedLines.forEach((line: any) => {
         tableBody.push([
           ...(bankScheduleGrouping === 'bank_group' ? [{ text: line.bank_name || selectedBank.bank_name || 'N/A', style: 'tableCell' }] : []),
           { text: line.staff_number || 'N/A', style: 'tableCell' },
@@ -1032,6 +1138,21 @@ export function ReportsPage() {
           { text: formatPDFCurrency(line.net_pay || 0), style: 'tableCell', alignment: 'right' },
         ]);
       });
+      tableBody.push([
+        ...(bankScheduleGrouping === 'bank_group' ? [{ text: '', style: 'tableTotal' }] : []),
+        { text: '', style: 'tableTotal' },
+        { text: 'TOTAL', style: 'tableTotal' },
+        { text: '', style: 'tableTotal' },
+        { text: '', style: 'tableTotal' },
+        ...scheduleComponentColumns.map(({ key }) => ({
+          text: formatPDFCurrency(sumAmountColumn(selectedLines, key)),
+          style: 'tableTotal',
+          alignment: 'right',
+        })),
+        { text: formatPDFCurrency(sumAmountColumn(selectedLines, 'gross_pay')), style: 'tableTotal', alignment: 'right' },
+        { text: formatPDFCurrency(sumAmountColumn(selectedLines, 'total_deductions')), style: 'tableTotal', alignment: 'right' },
+        { text: formatPDFCurrency(sumAmountColumn(selectedLines, 'net_pay')), style: 'tableTotal', alignment: 'right' },
+      ]);
 
       docDefinition.content.push({
         table: {

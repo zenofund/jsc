@@ -366,6 +366,16 @@ export function BankPaymentsPage() {
       }
 
       const batchFileName = batch.batch_number.replace(/\//g, '-');
+      const emptyRow = Object.fromEntries(preview.columns.map(({ key }) => [key, '']));
+      const paymentTotal = preview.rows.reduce(
+        (sum, row) => sum + (Number(row.payment_amount) || 0),
+        0,
+      );
+      const totalsRow = {
+        ...emptyRow,
+        beneficiary_name: 'TOTAL',
+        payment_amount: Math.round((paymentTotal + Number.EPSILON) * 100) / 100,
+      };
 
       exportSpreadsheet({
         title: `E-Mandate Excel Preview - ${batch.batch_number}`,
@@ -375,7 +385,7 @@ export function BankPaymentsPage() {
           .filter((column) => column.key !== 'payment_amount')
           .map((column) => column.key),
         plain: true,
-        rows: preview.rows,
+        rows: [...preview.rows, emptyRow, totalsRow],
       });
       showToast('success', 'Excel preview downloaded with all E-Mandate columns preserved');
     } catch (error: any) {

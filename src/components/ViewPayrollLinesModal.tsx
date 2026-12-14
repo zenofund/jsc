@@ -315,7 +315,7 @@ export function ViewPayrollLinesModal({
       { id: 'staff_name', header: 'Staff Name', isMoney: false, get: (line) => String(line.staff_name ?? '') },
       { id: 'grade_step', header: 'Grade/Step', isMoney: false, get: (line) => gradeStepText(line) },
       { id: 'basic_salary', header: 'Basic', isMoney: true, get: (line) => toCsvMoney(line.basic_salary) },
-      { id: 'allowances', header: 'Allowances', isMoney: false, get: (line) => allowanceText(line) },
+      { id: 'allowances', header: 'Allowances', isMoney: true, get: (line) => allowanceText(line) },
       { id: 'total_allowances', header: 'Tot. All.', isMoney: true, get: (line) => toCsvMoney(lineTotalAllowances(line)) },
       { id: 'gross_pay', header: 'Gross Pay', isMoney: true, get: (line) => toCsvMoney(line.gross_pay) },
       ...deductionKeys.map((key) => {
