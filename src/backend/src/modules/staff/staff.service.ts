@@ -141,6 +141,15 @@ export class StaffService {
     if (!staffNumber) {
       throw new BadRequestException('Staff number is required');
     }
+    if (!String(createStaffDto.bankCode || '').trim()) {
+      throw new BadRequestException('Bank is required');
+    }
+    if (!String(createStaffDto.bankGroupId || '').trim()) {
+      throw new BadRequestException('Bank group is required');
+    }
+    if (!/^\d{10}$/.test(String(createStaffDto.accountNumber || '').trim())) {
+      throw new BadRequestException('Account number must be 10 digits');
+    }
 
     const existingStaffNumber = await this.databaseService.queryOne(
       'SELECT id FROM staff WHERE staff_number = $1',
@@ -533,6 +542,18 @@ export class StaffService {
 
     if (emailProvided && !normalizedEmail) {
       throw new BadRequestException('Email is required');
+    }
+    if (updateStaffDto.bankCode !== undefined && !String(updateStaffDto.bankCode || '').trim()) {
+      throw new BadRequestException('Bank is required');
+    }
+    if (updateStaffDto.bankGroupId !== undefined && !String(updateStaffDto.bankGroupId || '').trim()) {
+      throw new BadRequestException('Bank group is required');
+    }
+    if (
+      updateStaffDto.accountNumber !== undefined &&
+      !/^\d{10}$/.test(String(updateStaffDto.accountNumber || '').trim())
+    ) {
+      throw new BadRequestException('Account number must be 10 digits');
     }
 
     const bankGroupWasProvided = Object.prototype.hasOwnProperty.call(updateStaffDto, 'bankGroupId');
@@ -1332,6 +1353,16 @@ export class StaffService {
       let autoNumberCounter = 1;
       for (const record of staffRecords) {
         try {
+          if (!String(record.bankCode || '').trim()) {
+            throw new Error('Bank is required');
+          }
+          if (!String(record.bankGroupId || '').trim()) {
+            throw new Error('Bank group is required');
+          }
+          if (!/^\d{10}$/.test(String(record.accountNumber || '').trim())) {
+            throw new Error('Account number must be 10 digits');
+          }
+
           const dateOfBirth = parseDateValue(record.dateOfBirth, 'dateOfBirth', false);
           const employmentDate = parseDateValue(record.employmentDate, 'employmentDate', false) || new Date().toISOString().split('T')[0];
           const dateOfPresentAppointment = parseDateValue(record.dateOfPresentAppointment, 'dateOfPresentAppointment', false);

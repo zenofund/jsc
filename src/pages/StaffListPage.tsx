@@ -231,6 +231,9 @@ export function StaffListPage() {
     'date_of_present_appointment',
     'grade_level',
     'step',
+    'bank_code',
+    'bank_group_id',
+    'account_number',
   ];
 
   const fieldLabels: Record<string, string> = {
@@ -253,6 +256,7 @@ export function StaffListPage() {
     email: 'Email Address',
     phone: 'Phone Number',
     nok_phone: 'Next of Kin Phone Number',
+    bank_code: 'Bank Name',
     account_number: 'Account Number',
     bank_group_id: 'Bank Group',
   };
@@ -2069,13 +2073,14 @@ export function StaffListPage() {
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-foreground mb-1">
-                    Bank Name
+                    Bank Name *
                   </label>
                   <select
                     name="bank_code"
                     value={formData.bank_code}
                     onChange={handleInputChange}
                     className={`w-full px-3 py-2 border ${formErrors.bank_code ? 'border-red-500' : 'border-border'} bg-background text-foreground rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent`}
+                    required
                   >
                     <option value="">Select Bank</option>
                     {formData.bank_code && !supportedBanks.some((bank) => String(bank.code) === String(formData.bank_code)) && (
@@ -2093,7 +2098,7 @@ export function StaffListPage() {
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-foreground mb-1">
-                    Bank Group
+                    Bank Group *
                   </label>
                   <select
                     name="bank_group_id"
@@ -2101,6 +2106,7 @@ export function StaffListPage() {
                     onChange={handleInputChange}
                     disabled={!formData.bank_code}
                     className={`w-full px-3 py-2 border ${formErrors.bank_group_id ? 'border-red-500' : 'border-border'} bg-background text-foreground rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent disabled:opacity-60`}
+                    required
                   >
                     <option value="">{formData.bank_code ? 'Select Bank Group' : 'Select Bank First'}</option>
                     {getFilteredBankGroups(formData.bank_code, formData.bank_name).map((group) => (
@@ -2110,13 +2116,16 @@ export function StaffListPage() {
                     ))}
                   </select>
                   {formErrors.bank_group_id && <p className="text-red-500 text-xs mt-1">{formErrors.bank_group_id}</p>}
+                  {formData.bank_code && getFilteredBankGroups(formData.bank_code, formData.bank_name).length === 0 && (
+                    <p className="text-muted-foreground text-xs mt-1">Ask an administrator to configure an active bank group for this bank.</p>
+                  )}
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-foreground mb-1">
-                    Account Number
+                    Account Number *
                   </label>
                   <input
                     type="text"
@@ -2124,6 +2133,7 @@ export function StaffListPage() {
                     value={formData.account_number}
                     onChange={handleInputChange}
                     className={`w-full px-3 py-2 border ${formErrors.account_number ? 'border-red-500' : 'border-border'} bg-background text-foreground rounded-lg focus:ring-2 focus:ring-primary focus:border-transparent`}
+                    required
                   />
                   {formErrors.account_number && <p className="text-red-500 text-xs mt-1">{formErrors.account_number}</p>}
                 </div>

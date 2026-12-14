@@ -187,26 +187,27 @@ export class CreateStaffDto {
   @IsOptional()
   currentBasicSalary?: number;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ description: 'Canonical bank name, derived from the required bank code when omitted' })
   @IsString()
   @IsOptional()
   bankName?: string;
 
-  @ApiPropertyOptional({ description: 'CBN bank code (sort code)' })
+  @ApiProperty({ description: 'CBN bank code (sort code)' })
   @IsString()
   @Matches(/^\d+$/)
-  @IsOptional()
-  bankCode?: string;
+  @IsNotEmpty()
+  bankCode: string;
 
-  @ApiPropertyOptional({ description: 'Bank group ID for E-Mandate grouping' })
+  @ApiProperty({ description: 'Bank group ID for E-Mandate grouping' })
   @IsUUID()
-  @IsOptional()
-  bankGroupId?: string;
+  @IsNotEmpty()
+  bankGroupId: string;
 
-  @ApiPropertyOptional()
+  @ApiProperty({ description: '10-digit bank account number' })
   @IsString()
-  @IsOptional()
-  accountNumber?: string;
+  @Matches(/^\d{10}$/)
+  @IsNotEmpty()
+  accountNumber: string;
 
   @ApiPropertyOptional()
   @IsString()
