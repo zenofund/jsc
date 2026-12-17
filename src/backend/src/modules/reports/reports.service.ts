@@ -671,6 +671,16 @@ export class ReportsService {
   /**
    * Get Remittance Report
    */
+  async getRemittanceDeductionTypes() {
+    return this.databaseService.query(
+      `SELECT id, code, name
+       FROM deductions
+       WHERE include_in_remittance_report = TRUE
+         AND UPPER(code) <> 'TAX'
+       ORDER BY name, code`,
+    );
+  }
+
   async getRemittanceReport(month: string, type: string) {
     const moduleAvailability = await this.getModuleAvailability();
     const batch = await this.databaseService.queryOne(
@@ -693,6 +703,28 @@ export class ReportsService {
       throw new BadRequestException('Cooperative management is currently disabled by admin settings.');
     }
 
+    let configuredDeduction: { id: string; code: string } | null = null;
+    if (!['tax', 'pension', 'cooperative'].includes(typeLower)) {
+      const deductionTypeMatch = String(type || '').match(
+        /^deduction:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i,
+      );
+      if (!deductionTypeMatch) {
+        throw new BadRequestException('Invalid remittance type');
+      }
+
+      configuredDeduction = await this.databaseService.queryOne(
+        `SELECT id, code
+         FROM deductions
+         WHERE id = $1
+           AND include_in_remittance_report = TRUE
+           AND UPPER(code) <> 'TAX'`,
+        [deductionTypeMatch[1]],
+      );
+      if (!configuredDeduction) {
+        throw new BadRequestException('This deduction is not configured for the remittance report');
+      }
+    }
+
     const remittances = (lines || [])
       .map((l: any) => {
         const deds = this.toDeductionsArray(l.deductions);
@@ -701,6 +733,20 @@ export class ReportsService {
           const code = String(d?.code || '').toUpperCase();
           const remittanceType = String(d?.remittance_type || '').toLowerCase();
           const remittanceKey = String(d?.remittance_key || '').toUpperCase();
+
+          if (configuredDeduction) {
+            const deductionId = String(d?.deduction_id || '');
+            if (deductionId) {
+              return deductionId.toLowerCase() === String(configuredDeduction!.id).toLowerCase();
+            }
+
+            const legacyCode = String(d?.code || d?.deduction_code || '');
+            return [
+              configuredDeduction.code,
+              `${configuredDeduction.code}_ARREARS`,
+              `${configuredDeduction.code}_MANUAL_ARREARS`,
+            ].includes(legacyCode);
+          }
 
           if (typeLower === 'tax') {
             if (code === 'TAX') return true;
@@ -720,8 +766,7 @@ export class ReportsService {
             return name.includes('coop') || name.includes('contribution') || t === 'cooperative';
           }
 
-          if (!name) return false;
-          return name.includes(typeLower);
+          return false;
         });
 
         const amount = relevant.reduce((sum: number, d: any) => {

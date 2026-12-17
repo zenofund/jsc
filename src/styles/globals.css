@@ -137,6 +137,22 @@ body {
   overflow-x: hidden;
 }
 
+.login-page-canvas {
+  padding-top: calc(1.5rem + env(safe-area-inset-top, 0px));
+  padding-right: calc(1rem + env(safe-area-inset-right, 0px));
+  padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+  padding-left: calc(1rem + env(safe-area-inset-left, 0px));
+}
+
+@media (min-width: 640px) {
+  .login-page-canvas {
+    padding: calc(2.5rem + env(safe-area-inset-top, 0px))
+      calc(2rem + env(safe-area-inset-right, 0px))
+      calc(2.5rem + env(safe-area-inset-bottom, 0px))
+      calc(2rem + env(safe-area-inset-left, 0px));
+  }
+}
+
 * {
   -webkit-overflow-scrolling: touch;
 }

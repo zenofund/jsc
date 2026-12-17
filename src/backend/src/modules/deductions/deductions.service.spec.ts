@@ -25,6 +25,66 @@ describe('DeductionsService', () => {
     databaseService = module.get<DatabaseService>(DatabaseService);
   });
 
+  describe('global deduction remittance reporting', () => {
+    it('saves the remittance inclusion setting when creating a deduction', async () => {
+      (databaseService.queryOne as jest.Mock)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ id: 'ded-1', include_in_remittance_report: true });
+
+      await service.createGlobalDeduction(
+        {
+          code: 'NHF',
+          name: 'NHF',
+          type: 'fixed',
+          amount: 100,
+          include_in_remittance_report: true,
+        },
+        'user-1',
+      );
+
+      const [query, params] = (databaseService.queryOne as jest.Mock).mock.calls[1];
+      expect(query).toContain('include_in_remittance_report');
+      expect(params[11]).toBe(true);
+    });
+
+    it('updates the remittance inclusion setting without losing the configured deduction', async () => {
+      (databaseService.queryOne as jest.Mock)
+        .mockResolvedValueOnce({
+          id: 'ded-1',
+          code: 'NHF',
+          include_in_remittance_report: false,
+        })
+        .mockResolvedValueOnce({ id: 'ded-1', include_in_remittance_report: true });
+
+      await service.updateGlobalDeduction(
+        'ded-1',
+        { include_in_remittance_report: true },
+        'user-1',
+      );
+
+      const [query, params] = (databaseService.queryOne as jest.Mock).mock.calls[1];
+      expect(query).toContain('include_in_remittance_report = COALESCE($16, include_in_remittance_report)');
+      expect(params[15]).toBe(true);
+    });
+
+    it('keeps PAYE out of configurable remittance deductions', async () => {
+      await expect(
+        service.createGlobalDeduction(
+          {
+            code: 'TAX',
+            name: 'PAYE Tax',
+            type: 'fixed',
+            amount: 100,
+            include_in_remittance_report: true,
+          },
+          'user-1',
+        ),
+      ).rejects.toThrow('PAYE is managed by the existing tax remittance report');
+
+      expect(databaseService.queryOne).not.toHaveBeenCalled();
+    });
+  });
+
   describe('removeGlobalDeduction', () => {
     it('hard deletes the deduction and linked staff deductions from the database', async () => {
       const client = {

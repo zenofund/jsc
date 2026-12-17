@@ -17,9 +17,11 @@ import { loadPdfMake } from '../utils/loadPdfMake';
 import { exportSpreadsheet } from '../utils/exportSpreadsheet';
 import { getVarianceDelta } from '../lib/variance';
 
+type RemittanceDeductionType = { id: string; code: string; name: string };
+
 export function ReportsPage() {
   const { user } = useAuth();
-  const { settings, cooperativeManagementEnabled } = useSystemSettings();
+  const { settings } = useSystemSettings();
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<'staff' | 'payroll' | 'bank-schedule' | 'variance' | 'remittance'>('staff');
   const [reportData, setReportData] = useState<any>(null);
@@ -33,7 +35,8 @@ export function ReportsPage() {
   const [month1, setMonth1] = useState(new Date(new Date().setMonth(new Date().getMonth() - 1)).toISOString().substring(0, 7));
   const [month2, setMonth2] = useState(new Date().toISOString().substring(0, 7));
   const [varianceBankGroup, setVarianceBankGroup] = useState('');
-  const [remittanceType, setRemittanceType] = useState<'pension' | 'tax' | 'cooperative'>('pension');
+  const [remittanceType, setRemittanceType] = useState('tax');
+  const [remittanceDeductions, setRemittanceDeductions] = useState<RemittanceDeductionType[]>([]);
   const [payeScheduleState, setPayeScheduleState] = useState('FCT');
   const [staffDepartment, setStaffDepartment] = useState('');
   const [organizationName, setOrganizationName] = useState('Nigerian Judicial Service Committee');
@@ -43,6 +46,16 @@ export function ReportsPage() {
   const selectedScheduleLabel = selectedBank?.group_label || selectedBank?.bank_name || scheduleGroupLabel;
   const scheduleComponentColumns: Array<{ key: string; label: string }> =
     reportData?.component_columns || [];
+  const selectedRemittanceDeductionId = remittanceType.startsWith('deduction:')
+    ? remittanceType.slice('deduction:'.length)
+    : '';
+  const remittanceReportLabel = remittanceType === 'tax'
+    ? 'Tax (PAYE)'
+    : remittanceDeductions.find((deduction) => deduction.id === selectedRemittanceDeductionId)?.name || 'Remittance';
+  const remittanceFileName = remittanceReportLabel
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '') || 'remittance';
 
   const isCashier = user?.role === 'cashier';
 
@@ -96,16 +109,31 @@ export function ReportsPage() {
   };
 
   useEffect(() => {
+    if (activeTab !== 'remittance') return;
+
+    let isCurrent = true;
+    reportAPI.getRemittanceDeductionTypes()
+      .then((deductions) => {
+        if (isCurrent) setRemittanceDeductions(deductions);
+      })
+      .catch((error: any) => {
+        if (isCurrent) {
+          showToast('error', error?.message || 'Failed to load remittance deductions');
+        }
+      });
+
+    return () => {
+      isCurrent = false;
+    };
+  }, [activeTab, showToast]);
+
+  useEffect(() => {
     if (isCashier && (activeTab === 'staff' || activeTab === 'payroll' || activeTab === 'bank-schedule')) {
       setActiveTab('variance');
       return;
     }
-    if (!cooperativeManagementEnabled && remittanceType === 'cooperative') {
-      setRemittanceType('pension');
-      return;
-    }
     loadReport();
-  }, [activeTab, selectedMonth, month1, month2, varianceBankGroup, remittanceType, staffDepartment, isCashier, cooperativeManagementEnabled, bankScheduleGrouping]);
+  }, [activeTab, selectedMonth, month1, month2, varianceBankGroup, remittanceType, staffDepartment, isCashier, bankScheduleGrouping]);
 
   useEffect(() => {
     if (settings?.organization_name) {
@@ -486,8 +514,8 @@ export function ReportsPage() {
         }));
 
         exportSpreadsheet({
-          title: `${remittanceType.toUpperCase()} Remittance Report - ${selectedMonth}`,
-          fileName: `${remittanceType}_remittance_${selectedMonth}.xls`,
+          title: `${remittanceReportLabel.toUpperCase()} Remittance Report - ${selectedMonth}`,
+          fileName: `${remittanceFileName}_remittance_${selectedMonth}.xls`,
           meta: [
             { label: 'Organization', value: organizationName },
             { label: 'Total Staff', value: String(totalStaff) },
@@ -929,7 +957,7 @@ export function ReportsPage() {
       } else if (activeTab === 'remittance') {
         // Remittance Report PDF
         docDefinition.content.push(
-          { text: `${remittanceType.toUpperCase()} Remittance Report - ${selectedMonth}`, style: 'subheader' },
+          { text: `${remittanceReportLabel.toUpperCase()} Remittance Report - ${selectedMonth}`, style: 'subheader' },
           { text: `Generated: ${new Date().toLocaleDateString()}`, style: 'generated' }
         );
 
@@ -1015,7 +1043,7 @@ export function ReportsPage() {
           });
         }
 
-        filename = `${remittanceType}_remittance_${selectedMonth}.pdf`;
+        filename = `${remittanceFileName}_remittance_${selectedMonth}.pdf`;
       }
 
       // Save PDF
@@ -1848,12 +1876,15 @@ export function ReportsPage() {
                 </label>
                 <select
                   value={remittanceType}
-                  onChange={(e) => setRemittanceType(e.target.value as any)}
+                  onChange={(e) => setRemittanceType(e.target.value)}
                   className="w-full px-3 py-2 border border-border rounded-lg bg-input-background dark:bg-gray-800 text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
-                  <option value="pension">Pension</option>
                   <option value="tax">Tax (PAYE)</option>
-                  {cooperativeManagementEnabled && <option value="cooperative">Cooperative</option>}
+                  {remittanceDeductions.map((deduction) => (
+                    <option key={deduction.id} value={`deduction:${deduction.id}`}>
+                      {deduction.name} ({deduction.code})
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -1905,7 +1936,7 @@ export function ReportsPage() {
               {/* Remittance Details */}
               <div className="bg-card rounded-lg border border-border p-6">
                 <h3 className="font-semibold text-card-foreground mb-4 capitalize">
-                  {remittanceType} Remittance for {selectedMonth}
+                  {remittanceReportLabel} Remittance for {selectedMonth}
                 </h3>
                 {remittanceType === 'tax' && Array.isArray(reportData.grouped_by_state) ? (
                   <div className="space-y-6">

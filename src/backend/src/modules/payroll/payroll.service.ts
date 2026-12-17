@@ -220,6 +220,7 @@ export class PayrollService {
         code: `${code}_MANUAL_ARREARS`,
         name: `${name} (Manual Arrears)`,
         amount,
+        deduction_id: deduction.deduction_id || deduction.id || null,
         is_arrears_deduction: true,
         calculation_basis: basis,
         is_paye_relief: deduction.is_paye_relief === true,
@@ -1023,6 +1024,7 @@ export class PayrollService {
         }
 
         deductionsArray.push({
+          deduction_id: deduction.id,
           code: deduction.code,
           name: deduction.name,
           amount: amount,
@@ -1069,6 +1071,7 @@ export class PayrollService {
         }
 
         deductionsArray.push({
+          deduction_id: deduction.deduction_id || null,
           code: deduction.deduction_code || deduction.code,
           name: deduction.deduction_name || deduction.name,
           amount: amount,
@@ -1116,6 +1119,7 @@ export class PayrollService {
         const code = deduction.code || deduction.deduction_code;
         const name = deduction.name || deduction.deduction_name;
         deductionsArray.push({
+          deduction_id: deduction.deduction_id || deduction.id || null,
           code: `${code}_ARREARS`,
           name: `${name} (Promotion Arrears)`,
           amount,

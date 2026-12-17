@@ -125,6 +125,7 @@ export function PayrollSetupPage() {
     applies_to_promotion_arrears: false,
     promotion_arrears_basis: 'basic' as 'basic' | 'gross',
     is_paye_relief: false,
+    include_in_remittance_report: false,
     appliesToAll: true,
     status: 'active' as 'active' | 'inactive',
     excluded_grades: [] as string[],
@@ -440,6 +441,7 @@ export function PayrollSetupPage() {
       applies_to_promotion_arrears: false,
       promotion_arrears_basis: 'basic',
       is_paye_relief: false,
+      include_in_remittance_report: false,
       status: 'active',
       appliesToAll: true,
       excluded_grades: [],
@@ -931,6 +933,7 @@ export function PayrollSetupPage() {
                     <th className="px-6 py-4 text-left text-xs text-muted-foreground uppercase">Statutory</th>
                     <th className="px-6 py-4 text-left text-xs text-muted-foreground uppercase">Global</th>
                     <th className="px-6 py-4 text-left text-xs text-muted-foreground uppercase">Promotion Arrears</th>
+                    <th className="px-6 py-4 text-left text-xs text-muted-foreground uppercase">Remittance Report</th>
                     <th className="px-6 py-4 text-left text-xs text-muted-foreground uppercase">Exclusions</th>
                     <th className="px-6 py-4 text-left text-xs text-muted-foreground uppercase">Status</th>
                     <th className="px-6 py-4 text-left text-xs text-muted-foreground uppercase">Actions</th>
@@ -939,7 +942,7 @@ export function PayrollSetupPage() {
                 <tbody className="divide-y divide-border">
                   {deductions.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="px-6 py-12 text-center text-muted-foreground">
+                      <td colSpan={11} className="px-6 py-12 text-center text-muted-foreground">
                         {canReadDeductions ? 'No deductions configured' : 'Existing deductions are hidden because you do not have read permission.'}
                       </td>
                     </tr>
@@ -980,6 +983,13 @@ export function PayrollSetupPage() {
                           )}
                         </td>
                         <td className="px-6 py-4 text-sm text-card-foreground">
+                          {deduction.include_in_remittance_report ? (
+                            <Check className="w-4 h-4 text-green-600" aria-label="Included in Remittance Report" />
+                          ) : (
+                            <X className="w-4 h-4 text-muted-foreground" aria-label="Not included in Remittance Report" />
+                          )}
+                        </td>
+                        <td className="px-6 py-4 text-sm text-card-foreground">
                           {(() => {
                             const eGrades = typeof deduction.excluded_grades === 'string' ? JSON.parse(deduction.excluded_grades) : deduction.excluded_grades || [];
                             const eTypes = typeof deduction.excluded_employment_types === 'string' ? JSON.parse(deduction.excluded_employment_types) : deduction.excluded_employment_types || [];
@@ -1017,6 +1027,7 @@ export function PayrollSetupPage() {
                                      applies_to_promotion_arrears: deduction.applies_to_promotion_arrears ?? false,
                                      promotion_arrears_basis: deduction.promotion_arrears_basis || 'basic',
                                      is_paye_relief: deduction.is_paye_relief ?? false,
+                                    include_in_remittance_report: deduction.include_in_remittance_report ?? false,
                                     appliesToAll: deduction.applies_to_all ?? true,
                                     status: deduction.status,
                                     excluded_grades: deduction.excluded_grades ? (typeof deduction.excluded_grades === 'string' ? JSON.parse(deduction.excluded_grades) : deduction.excluded_grades) : [],
@@ -1428,7 +1439,13 @@ export function PayrollSetupPage() {
                     required
                     value={deductionForm.code}
                     onChange={(e) =>
-                      setDeductionForm({ ...deductionForm, code: e.target.value.toUpperCase() })
+                      setDeductionForm({
+                        ...deductionForm,
+                        code: e.target.value.toUpperCase(),
+                        ...(e.target.value.trim().toUpperCase() === 'TAX'
+                          ? { include_in_remittance_report: false }
+                          : {}),
+                      })
                     }
                     className="w-full px-3 py-2 rounded border border-border bg-input-background text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                     placeholder="e.g., TAX"
@@ -1545,6 +1562,24 @@ export function PayrollSetupPage() {
                     <span className="text-sm text-card-foreground">Applies to All Staff</span>
                   </label>
                 </div>
+              </div>
+
+              <div className="rounded border border-border bg-muted/30 p-3 space-y-2">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={deductionForm.include_in_remittance_report}
+                    disabled={deductionForm.code.trim().toUpperCase() === 'TAX'}
+                    onChange={(e) =>
+                      setDeductionForm({
+                        ...deductionForm,
+                        include_in_remittance_report: e.target.checked,
+                      })
+                    }
+                    className="w-4 h-4"
+                  />
+                  <span className="text-sm text-card-foreground">Include in Remittance Report</span>
+                </label>
               </div>
 
               <div className="grid grid-cols-2 gap-4">

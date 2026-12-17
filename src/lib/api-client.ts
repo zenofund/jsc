@@ -1224,8 +1224,15 @@ export const reportAPI = {
     });
   },
 
-  async getRemittanceReport(month: string, type: 'pension' | 'tax' | 'cooperative'): Promise<any> {
-    return makeApiRequest(`/reports/remittance/${month}?type=${type}`, {
+  async getRemittanceDeductionTypes(): Promise<Array<{ id: string; code: string; name: string }>> {
+    return makeApiRequest('/reports/remittance-deductions', {
+      method: 'GET',
+    });
+  },
+
+  async getRemittanceReport(month: string, type: string): Promise<any> {
+    const params = new URLSearchParams({ type });
+    return makeApiRequest(`/reports/remittance/${month}?${params.toString()}`, {
       method: 'GET',
     });
   },

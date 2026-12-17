@@ -108,8 +108,8 @@ export function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-green-50 via-amber-50/30 to-green-50/50 dark:from-gray-900 dark:via-gray-900 dark:to-gray-800 flex items-center justify-center p-3 sm:p-4">
-      <div className="w-full max-w-md">
+    <div className="login-page-canvas min-h-screen min-h-[100dvh] w-full bg-gradient-to-br from-green-50 via-amber-50/30 to-green-50/50 dark:from-gray-900 dark:via-gray-900 dark:to-gray-800 flex items-center justify-center">
+      <div className="w-full sm:max-w-md">
         {/* Logo & Header */}
         <div className="text-center mb-5 sm:mb-6">
           <div className="w-12 h-12 sm:w-14 sm:h-14 bg-green-600 dark:bg-green-700 rounded-full flex items-center justify-center mx-auto mb-2 sm:mb-3">
@@ -119,8 +119,8 @@ export function LoginPage() {
           <p className="text-muted-foreground text-xs sm:text-sm">Payroll Management System</p>
         </div>
 
-        {/* Login Card */}
-        <div className="bg-card border border-border rounded-lg shadow-lg p-5 sm:p-6">
+        {/* Login Form */}
+        <div className="w-full">
           <h2 className="text-card-foreground mb-3 sm:mb-4 text-center text-sm sm:text-base font-bold">
             {stage === 'credentials' && 'Sign In to Your Account'}
             {stage === 'totp' && 'Two-Factor Verification'}

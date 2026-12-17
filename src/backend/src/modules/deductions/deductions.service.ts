@@ -36,6 +36,18 @@ export class DeductionsService {
     return normalized ? normalized : null;
   }
 
+  private validateRemittanceReportInclusion(code: unknown, value: unknown): boolean {
+    if (typeof value !== 'boolean') {
+      throw new BadRequestException('Remittance report inclusion must be a boolean');
+    }
+
+    if (value && String(code || '').trim().toUpperCase() === 'TAX') {
+      throw new BadRequestException('PAYE is managed by the existing tax remittance report');
+    }
+
+    return value;
+  }
+
   private hasEmptyNumericInput(value: any): boolean {
     return value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
   }
@@ -219,6 +231,10 @@ export class DeductionsService {
   // ==================== GLOBAL DEDUCTIONS ====================
 
   async createGlobalDeduction(dto: any, userId: string) {
+    const includeInRemittanceReport = dto.include_in_remittance_report === undefined
+      ? false
+      : this.validateRemittanceReportInclusion(dto.code, dto.include_in_remittance_report);
+
     const existing = await this.databaseService.queryOne(
       'SELECT id FROM deductions WHERE code = $1',
       [dto.code],
@@ -230,8 +246,8 @@ export class DeductionsService {
 
     const deduction = await this.databaseService.queryOne(
       `INSERT INTO deductions (
-        code, name, type, calculation_basis, amount, percentage, applies_to_all, is_statutory, applies_to_promotion_arrears, promotion_arrears_basis, is_paye_relief, status, created_by, excluded_grades, excluded_employment_types
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'active', $12, $13, $14)
+        code, name, type, calculation_basis, amount, percentage, applies_to_all, is_statutory, applies_to_promotion_arrears, promotion_arrears_basis, is_paye_relief, include_in_remittance_report, status, created_by, excluded_grades, excluded_employment_types
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'active', $13, $14, $15)
       RETURNING *`,
       [
         dto.code,
@@ -245,6 +261,7 @@ export class DeductionsService {
         dto.applies_to_promotion_arrears ?? dto.appliesToPromotionArrears ?? false,
         this.normalizeCalculationBasis(dto.promotion_arrears_basis ?? dto.promotionArrearsBasis ?? dto.calculation_basis),
         dto.is_paye_relief ?? dto.isPayeRelief ?? false,
+        includeInRemittanceReport,
         userId,
         dto.excluded_grades !== undefined ? JSON.stringify(dto.excluded_grades || []) : '[]',
         dto.excluded_employment_types !== undefined ? JSON.stringify(dto.excluded_employment_types || []) : '[]',
@@ -291,10 +308,21 @@ export class DeductionsService {
   }
 
   async updateGlobalDeduction(id: string, dto: any, userId: string) {
-    const existing = await this.databaseService.queryOne('SELECT id FROM deductions WHERE id = $1', [id]);
+    const existing = await this.databaseService.queryOne(
+      'SELECT id, code, include_in_remittance_report FROM deductions WHERE id = $1',
+      [id],
+    );
 
     if (!existing) {
       throw new NotFoundException(`Deduction with ID ${id} not found`);
+    }
+
+    const nextCode = dto.code ?? existing.code;
+    const includeInRemittanceReport = dto.include_in_remittance_report === undefined
+      ? Boolean(existing.include_in_remittance_report)
+      : this.validateRemittanceReportInclusion(nextCode, dto.include_in_remittance_report);
+    if (includeInRemittanceReport && String(nextCode || '').trim().toUpperCase() === 'TAX') {
+      throw new BadRequestException('PAYE is managed by the existing tax remittance report');
     }
 
     if (dto.code) {
@@ -323,6 +351,7 @@ export class DeductionsService {
            applies_to_all = COALESCE($13, applies_to_all),
            excluded_grades = COALESCE($14, excluded_grades),
            excluded_employment_types = COALESCE($15, excluded_employment_types),
+           include_in_remittance_report = COALESCE($16, include_in_remittance_report),
            updated_at = NOW()
         WHERE id = $9
        RETURNING *`,
@@ -345,7 +374,8 @@ export class DeductionsService {
          dto.is_paye_relief ?? dto.isPayeRelief ?? null,
          dto.appliesToAll ?? dto.applies_to_all ?? null,
          dto.excluded_grades !== undefined ? JSON.stringify(dto.excluded_grades || []) : null,
-         dto.excluded_employment_types !== undefined ? JSON.stringify(dto.excluded_employment_types || []) : null
+         dto.excluded_employment_types !== undefined ? JSON.stringify(dto.excluded_employment_types || []) : null,
+         dto.include_in_remittance_report === undefined ? null : includeInRemittanceReport,
       ],
     );
 

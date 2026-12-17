@@ -71,6 +71,12 @@ export class ReportsController {
     return this.reportsService.getRemittanceReport(month, type);
   }
 
+  @Get('remittance-deductions')
+  @ApiOperation({ summary: 'Get deductions configured for remittance reporting' })
+  getRemittanceDeductionTypes() {
+    return this.reportsService.getRemittanceDeductionTypes();
+  }
+
   @Get('remittance/:month/paye-schedule')
   @ApiOperation({ summary: 'Get PAYE schedule (CSV or JSON)' })
   async getPayeSchedule(
