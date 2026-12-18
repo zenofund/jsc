@@ -22,52 +22,11 @@ import { formatStaffName, formatStaffFirstLastName } from '../lib/name-utils';
 import Papa from 'papaparse';
 import { NIGERIAN_BANKS } from '../constants/banks';
 import { hasPermission } from '../lib/permissions';
+import { normalizeGrade, sortStaffByHierarchy } from '../lib/staff-ordering';
 
-export const normalizeGrade = (value: any) => String(value || '').trim().toUpperCase().replace(/[\s-]+/g, '');
+export { normalizeGrade, sortStaffByHierarchy };
 const normalizeStaffStatus = (value: unknown) =>
   String(value || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
-
-export const sortStaffByHierarchy = (rows: Staff[]) => {
-  const categoryPriority = (grade: string) => {
-    if (grade === 'CAT4') return 0;
-    if (grade === 'CAT1') return 1;
-    return 2;
-  };
-  const getNumericGrade = (grade: string) => {
-    if (/^\d+$/.test(grade)) return Number(grade);
-    if (/^GL\d+$/i.test(grade)) return Number(grade.replace(/^GL/i, ''));
-    return null;
-  };
-  const toStepNumber = (value: any) => {
-    if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
-    const digits = String(value || '').match(/\d+/g)?.join('');
-    return digits ? Number(digits) : 0;
-  };
-
-  return [...rows].sort((a: Staff, b: Staff) => {
-    const aGrade = normalizeGrade(a.salary_info.grade_level);
-    const bGrade = normalizeGrade(b.salary_info.grade_level);
-    const aPriority = categoryPriority(aGrade);
-    const bPriority = categoryPriority(bGrade);
-    if (aPriority !== bPriority) return aPriority - bPriority;
-
-    const aNum = getNumericGrade(aGrade);
-    const bNum = getNumericGrade(bGrade);
-    if (aNum !== null || bNum !== null) {
-      if (aNum === null) return 1;
-      if (bNum === null) return -1;
-      if (aNum !== bNum) return bNum - aNum;
-      const stepDiff = toStepNumber(b.salary_info.step) - toStepNumber(a.salary_info.step);
-      if (stepDiff !== 0) return stepDiff;
-      return 0;
-    }
-
-    const alphaCmp = bGrade.localeCompare(aGrade, undefined, { numeric: true, sensitivity: 'base' });
-    if (alphaCmp !== 0) return alphaCmp;
-
-    return toStepNumber(b.salary_info.step) - toStepNumber(a.salary_info.step);
-  });
-};
 
 export function StaffListPage() {
   const { user } = useAuth();
@@ -572,7 +531,7 @@ export function StaffListPage() {
         created_by: item.created_by
       }));
 
-      const sortedStaff = sortStaffByHierarchy(staffData);
+      const sortedStaff = sortStaffByHierarchy<Staff>(staffData);
       setStaff(sortedStaff);
     } catch (error) {
       showToast('error', 'Failed to load staff data');

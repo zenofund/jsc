@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Staff } from '../../types/entities';
-import { sortStaffByHierarchy } from '../StaffListPage';
+import { sortStaffByHierarchy } from '../../lib/staff-ordering';
 
 const makeStaff = (gradeLevel: string, step: number, staffNumber: string): Staff => ({
   id: staffNumber,
@@ -39,6 +39,7 @@ describe('sortStaffByHierarchy', () => {
     const input = [
       makeStaff('17', 7, 'S1'),
       makeStaff('CAT1', 2, 'S2'),
+      makeStaff('CAT1', 4, 'S7'),
       makeStaff('3', 1, 'S3'),
       makeStaff('17', 9, 'S4'),
       makeStaff('CAT4', 4, 'S5'),
@@ -50,6 +51,7 @@ describe('sortStaffByHierarchy', () => {
 
     expect(order).toEqual([
       'CAT4/4',
+      'CAT1/4',
       'CAT1/2',
       '17/9',
       '17/8',

@@ -1048,6 +1048,7 @@ export class LoansService {
   }) {
     let query = `
       SELECT ld.*, la.application_number, la.loan_type_id, la.loan_type_name, la.staff_name,
+        s.grade_level, s.step,
         lt.cooperative_id, c.name as cooperative_name,
         COALESCE(la.amount_approved, la.amount_requested, ld.amount_disbursed) as principal_amount,
         COALESCE(la.interest_amount, 0) as interest_amount,
@@ -1066,6 +1067,7 @@ export class LoansService {
           )
         ) as end_deduction_month
       FROM loan_disbursements ld
+      LEFT JOIN staff s ON s.id = ld.staff_id
       LEFT JOIN loan_applications la ON ld.loan_application_id = la.id
       LEFT JOIN loan_types lt ON la.loan_type_id = lt.id
       LEFT JOIN cooperatives c ON lt.cooperative_id = c.id

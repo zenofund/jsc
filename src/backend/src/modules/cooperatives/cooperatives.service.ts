@@ -647,6 +647,8 @@ export class CooperativesService {
         cm.staff_id,
         s.staff_number,
         s.first_name,
+        s.grade_level,
+        s.step,
         s.last_name,
         CONCAT_WS(' ', s.first_name, s.middle_name, s.last_name) as staff_name,
         c.name as cooperative_name
@@ -699,6 +701,8 @@ export class CooperativesService {
         cm.staff_id,
         s.staff_number,
         s.first_name,
+        s.grade_level,
+        s.step,
         s.last_name,
         CONCAT_WS(' ', s.first_name, s.middle_name, s.last_name) as staff_name,
         c.name as cooperative_name
@@ -832,6 +836,8 @@ export class CooperativesService {
         CONCAT_WS(' ', s.first_name, s.middle_name, s.last_name) as staff_name,
         s.first_name,
         s.last_name,
+        s.grade_level,
+        s.step,
         s.email,
         c.name as cooperative_name,
         COALESCE(d.name, 'Unassigned') as department,
@@ -865,7 +871,7 @@ export class CooperativesService {
       query += ` WHERE ${conditions.join(' AND ')}`;
     }
 
-    query += ' GROUP BY cm.id, s.staff_number, s.first_name, s.middle_name, s.last_name, s.email, c.name, d.name ORDER BY cm.created_at DESC';
+    query += ' GROUP BY cm.id, s.staff_number, s.first_name, s.middle_name, s.last_name, s.grade_level, s.step, s.email, c.name, d.name ORDER BY cm.created_at DESC';
 
     return this.databaseService.query(query, params);
   }

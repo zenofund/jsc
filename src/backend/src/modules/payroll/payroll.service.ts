@@ -12,6 +12,7 @@ import { AuditAction } from '../audit/dto/audit.dto';
 import { CooperativesService } from '../cooperatives/cooperatives.service';
 import { LoansService } from '../loans/loans.service';
 import { SettingsService } from '../settings/settings.service';
+import { buildPayrollGradeStepOrderBy } from '../reports/payroll-grade-sort';
 import { CreatePayrollBatchDto } from './dto/create-payroll-batch.dto';
 import { ApprovePayrollDto } from './dto/approve-payroll.dto';
 import { v4 as uuidv4 } from 'uuid';
@@ -711,17 +712,22 @@ export class PayrollService {
              ld.tenure_months,
              ld.monthly_deduction,
              ld.balance_outstanding,
+             lt.cooperative_id,
+             c.code AS cooperative_code,
+             c.name AS cooperative_name,
              COALESCE(
                ARRAY_AGG(DISTINCT lr.month) FILTER (WHERE lr.month IS NOT NULL),
                ARRAY[]::text[]
              ) as paid_months
            FROM loan_disbursements ld
            JOIN loan_applications la ON ld.loan_application_id = la.id
+           LEFT JOIN loan_types lt ON lt.id = la.loan_type_id
+           LEFT JOIN cooperatives c ON c.id = lt.cooperative_id
            LEFT JOIN loan_repayments lr ON lr.disbursement_id = ld.id
            WHERE ld.status = 'active'
              AND ld.balance_outstanding > 0
              AND ld.start_month <= $1
-           GROUP BY ld.id
+           GROUP BY ld.id, lt.cooperative_id, c.code, c.name
            ORDER BY ld.start_month ASC`,
           [batch.payroll_month],
         )
@@ -1356,6 +1362,9 @@ export class PayrollService {
             : 'Loan Repayment',
           amount: repaymentAmount,
           loan_disbursement_id: loan.id,
+          cooperative_id: loan.cooperative_id || null,
+          cooperative_code: loan.cooperative_code || null,
+          cooperative_name: loan.cooperative_name || null,
           loan_months: payableInstallments.map((installment) => installment.month),
           loan_monthly_installment: Number(loan.monthly_deduction || 0),
           loan_due_months: dueMonths,
@@ -2321,7 +2330,7 @@ export class PayrollService {
    * Get payroll lines for a batch
    */
   async getPayrollLines(batchId: string, query: any) {
-    const { page = 1, limit = 100, search, sort = 'desc' } = query;
+    const { page = 1, limit = 100, search } = query;
     const offset = (page - 1) * limit;
 
     let whereClause = 'WHERE payroll_batch_id = $1';
@@ -2338,23 +2347,10 @@ export class PayrollService {
     const countResult = await this.databaseService.queryOne<{ total: number }>(countQuery, params);
     const total = parseInt(countResult?.total?.toString() || '0');
 
-    // Default sort is descending (Highest Grade first). 
-    // If sort='asc', then Lowest Grade first (grade_level ASC).
-    const sortOrder = sort === 'asc' ? 'ASC' : 'DESC';
-
     const dataQuery = `
       SELECT *, (COALESCE(gross_pay, 0)::numeric - COALESCE(basic_salary, 0)::numeric) as total_allowances FROM payroll_lines
       ${whereClause}
-      ORDER BY
-        CASE WHEN TRIM(grade_level::text) ~ '^[0-9]+$' THEN 1 ELSE 0 END DESC,
-        CASE
-          WHEN TRIM(grade_level::text) ~ '^[0-9]+$' THEN TRIM(grade_level::text)::int
-          ELSE NULLIF(regexp_replace(TRIM(grade_level::text), '\\D', '', 'g'), '')::int
-        END ${sortOrder} NULLS LAST,
-        regexp_replace(upper(TRIM(grade_level::text)), '\\d', '', 'g') ${sortOrder} NULLS LAST,
-        upper(TRIM(grade_level::text)) ${sortOrder},
-        step ${sortOrder},
-        staff_number ASC
+      ORDER BY ${buildPayrollGradeStepOrderBy('grade_level', 'step', 'staff_number')}
       LIMIT $${paramIndex} OFFSET $${paramIndex + 1}
     `;
     const data = await this.databaseService.query(dataQuery, [...params, limit, offset]);
@@ -2383,10 +2379,10 @@ export class PayrollService {
     }
 
     const lines = await this.databaseService.query(
-      `SELECT id, staff_id, staff_number, staff_name, net_pay, bank_name, account_number
+      `SELECT id, staff_id, staff_number, staff_name, grade_level, step, net_pay, bank_name, account_number
        FROM payroll_lines
        WHERE payroll_batch_id = $1
-       ORDER BY staff_number`,
+       ORDER BY ${buildPayrollGradeStepOrderBy('grade_level', 'step', 'staff_number')}`,
       [batchId],
     );
 

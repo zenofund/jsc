@@ -789,6 +789,8 @@ export interface LoanDisbursement {
   staff_id: string;
   staff_number: string;
   staff_name: string;
+  grade_level?: string | number | null;
+  step?: string | number | null;
   loan_type_name: string;
   cooperative_id?: string; // Optional: Link disbursement to a specific cooperative
   cooperative_name?: string;
@@ -890,6 +892,8 @@ export interface CooperativeMember {
   staff_id: string;
   staff_number: string;
   staff_name: string;
+  grade_level?: string | number | null;
+  step?: string | number | null;
   department: string;
   join_date: string;
   monthly_contribution: number;
@@ -920,6 +924,8 @@ export interface CooperativeContribution {
   staff_id: string;
   staff_number: string;
   staff_name: string;
+  grade_level?: string | number | null;
+  step?: string | number | null;
   contribution_month: string; // Format: YYYY-MM
   amount: number;
   contribution_type:

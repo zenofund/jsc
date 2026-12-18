@@ -44,8 +44,6 @@ export function PayrollPage() {
   const [traceLoading, setTraceLoading] = useState(false);
   const [traceData, setTraceData] = useState<any>(null);
 
-  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
-
   const canCreateBatch = hasPermission(user, 'payroll.batch.create');
   const canReadPayroll = hasPermission(user, 'payroll.batch.read');
   const canGenerateBatch = hasPermission(user, 'payroll.batch.generate');
@@ -267,7 +265,7 @@ export function PayrollPage() {
     setLinesLoading(true);
     setShowLinesModal(true);
     try {
-      const response = await payrollAPI.getPayrollLines(batch.id, { page: 1, limit: 100, sort: sortDirection });
+      const response = await payrollAPI.getPayrollLines(batch.id, { page: 1, limit: 100 });
       const lines = Array.isArray(response) ? response : (response.data || []);
       const meta = !Array.isArray(response) && response.meta ? response.meta : { total: lines.length, page: 1, limit: 100, totalPages: 1 };
       
@@ -293,7 +291,6 @@ export function PayrollPage() {
         page: newPage,
         limit: 100,
         search: lineSearch,
-        sort: sortDirection,
       });
       const lines = Array.isArray(response) ? response : (response.data || []);
       const meta = !Array.isArray(response) && response.meta ? response.meta : { total: lines.length, page: newPage, limit: 100, totalPages: 1 };
@@ -321,7 +318,6 @@ export function PayrollPage() {
         page: 1,
         limit: 100,
         search,
-        sort: sortDirection,
       });
       const lines = Array.isArray(response) ? response : (response.data || []);
       const meta = !Array.isArray(response) && response.meta
@@ -338,34 +334,6 @@ export function PayrollPage() {
       setTotalPages(1);
       setTotalLines(0);
       showToast('error', 'Failed to search payroll lines');
-    } finally {
-      setLinesLoading(false);
-    }
-  };
-
-  const handleSortChange = async (direction: 'asc' | 'desc') => {
-    if (!selectedBatch) return;
-    
-    setSortDirection(direction);
-    setLinesLoading(true);
-    try {
-      // Reset to page 1 when sorting changes
-      const response = await payrollAPI.getPayrollLines(selectedBatch.id, {
-        page: 1,
-        limit: 100,
-        search: lineSearch,
-        sort: direction,
-      });
-      const lines = Array.isArray(response) ? response : (response.data || []);
-      const meta = !Array.isArray(response) && response.meta ? response.meta : { total: lines.length, page: 1, limit: 100, totalPages: 1 };
-      
-      setPayrollLines(lines);
-      setPage(1); // Reset to page 1
-      setTotalPages(Number(meta.totalPages) || 1);
-      setTotalLines(Number(meta.total) || lines.length);
-    } catch (error) {
-      console.error("Error fetching payroll lines:", error);
-      showToast('error', 'Failed to sort payroll lines');
     } finally {
       setLinesLoading(false);
     }
@@ -659,8 +627,6 @@ export function PayrollPage() {
         totalPages={totalPages}
         onPageChange={handlePageChange}
         onSearchChange={handleSearchChange}
-        onSortChange={handleSortChange}
-        sortDirection={sortDirection}
       />
 
       <ConfirmDialog

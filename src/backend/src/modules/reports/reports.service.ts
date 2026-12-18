@@ -27,7 +27,7 @@ import {
   ExportFormat,
 } from './dto/report.dto';
 import { REPORT_DATA_SOURCES } from './report-data-sources.config';
-import { comparePayrollGradeAndStep } from './payroll-grade-sort';
+import { buildPayrollGradeStepOrderBy, comparePayrollGradeAndStep } from './payroll-grade-sort';
 import {
   getActivePayrollBankScheduleComponentColumns,
   getPayrollBankScheduleComponents,
@@ -41,6 +41,16 @@ type JoinPlanStep = {
   targetRef: string;
   targetTable: string;
 };
+
+const STAFF_ROW_SOURCE_TABLES = new Set([
+  'payroll_lines',
+  'loan_applications',
+  'loan_disbursements',
+  'loan_repayments',
+  'cooperative_members',
+  'cooperative_contributions',
+  'leave_requests',
+]);
 
 @Injectable()
 export class ReportsService {
@@ -198,10 +208,11 @@ export class ReportsService {
       FROM staff s
       LEFT JOIN departments d ON s.department_id = d.id
       WHERE 1=1 ${whereClause}
-      ORDER BY s.grade_level DESC NULLS LAST, s.step DESC NULLS LAST, s.staff_number ASC
+      ORDER BY ${buildPayrollGradeStepOrderBy('s.grade_level', 's.step', 's.staff_number')}
     `;
 
     const staff = await this.databaseService.query(query, params);
+    staff.sort(comparePayrollGradeAndStep);
 
     // Calculate aggregates
     const by_department: Record<string, number> = {};
@@ -254,13 +265,19 @@ export class ReportsService {
       this.logger.log(`Found batch ${batch.id} for month ${month}`);
 
       const lines = await this.databaseService.query(
-        `SELECT pl.*, s.staff_number, s.first_name, s.middle_name, s.last_name
+        `SELECT pl.*, s.staff_number, s.first_name, s.middle_name, s.last_name,
+                COALESCE(pl.grade_level::text, s.grade_level::text) as sort_grade_level,
+                COALESCE(pl.step::text, s.step::text) as sort_step
          FROM payroll_lines pl
          JOIN staff s ON pl.staff_id = s.id
          WHERE pl.payroll_batch_id = $1`,
         [batch.id]
       );
 
+      lines.sort((a: any, b: any) => comparePayrollGradeAndStep(
+        { grade_level: a.sort_grade_level ?? a.grade_level, step: a.sort_step ?? a.step, staff_number: a.staff_number },
+        { grade_level: b.sort_grade_level ?? b.grade_level, step: b.sort_step ?? b.step, staff_number: b.staff_number },
+      ));
       this.logger.log(`Found ${lines.length} payroll lines for batch ${batch.id}`);
 
       return {
@@ -277,6 +294,8 @@ export class ReportsService {
           return {
             staff_number: l.staff_number,
             staff_name: [l.first_name, l.middle_name, l.last_name].filter(Boolean).join(' ').trim(),
+            grade_level: l.sort_grade_level ?? l.grade_level,
+            step: l.sort_step ?? l.step,
             basic_salary: basicSalary,
             total_allowances: grossPay - basicSalary,
             gross_pay: grossPay,
@@ -637,6 +656,10 @@ export class ReportsService {
         allowance_variances: allowanceVariance, deduction_variances: deductionVariance,
       };
     });
+    rows.sort(comparePayrollGradeAndStep);
+    rows.forEach((row: any, index) => {
+      row.sn = index + 1;
+    });
     const total = (field: string) => rows.reduce((sum, row: any) => sum + this.amount(row[field]), 0);
     const summary = {
       additions: rows.filter((row) => row.change_type === 'new_staff').length,
@@ -681,6 +704,145 @@ export class ReportsService {
     );
   }
 
+  private async getCooperativeRemittanceReport(lines: any[]) {
+    const deductionsByLine = (lines || []).map((line) => ({
+      line,
+      deductions: this.toDeductionsArray(line.deductions),
+    }));
+    const loanDisbursementIds = Array.from(new Set(
+      deductionsByLine.flatMap(({ deductions }) => deductions
+        .filter((deduction: any) => deduction?.loan_disbursement_id && !deduction?.cooperative_id)
+        .map((deduction: any) => String(deduction.loan_disbursement_id))),
+    ));
+
+    const loanEntities = loanDisbursementIds.length > 0
+      ? await this.databaseService.query(
+          `SELECT ld.id AS loan_disbursement_id, c.id AS cooperative_id,
+                  c.code AS cooperative_code, c.name AS cooperative_name
+           FROM loan_disbursements ld
+           JOIN loan_applications la ON la.id = ld.loan_application_id
+           JOIN loan_types lt ON lt.id = la.loan_type_id
+           JOIN cooperatives c ON c.id = lt.cooperative_id
+           WHERE ld.id = ANY($1::uuid[])`,
+          [loanDisbursementIds],
+        )
+      : [];
+    const loanEntityByDisbursement = new Map(
+      loanEntities.map((entity: any) => [String(entity.loan_disbursement_id), entity]),
+    );
+    const cooperativeIds = Array.from(new Set(
+      deductionsByLine.flatMap(({ deductions }) => deductions
+        .filter((deduction: any) =>
+          (deduction?.is_cooperative || deduction?.loan_disbursement_id) && deduction?.cooperative_id,
+        )
+        .map((deduction: any) => String(deduction.cooperative_id)))
+        .concat(loanEntities.map((entity: any) => String(entity.cooperative_id))),
+    ));
+    const cooperatives = cooperativeIds.length > 0
+      ? await this.databaseService.query(
+          `SELECT id, code, name
+           FROM cooperatives
+           WHERE id = ANY($1::uuid[])`,
+          [cooperativeIds],
+        )
+      : [];
+    const cooperativeById = new Map(
+      cooperatives.map((cooperative: any) => [String(cooperative.id), cooperative]),
+    );
+    const totalsByCooperative = new Map<string, any>();
+    const staffIds = new Set<string>();
+
+    const addRemittance = (
+      line: any,
+      cooperativeId: string,
+      amount: number,
+      kind: 'contribution' | 'loan_repayment',
+      fallbackEntity?: any,
+    ) => {
+      if (!cooperativeId || !Number.isFinite(amount) || amount <= 0) return;
+
+      const cooperative = cooperativeById.get(cooperativeId) || fallbackEntity || {};
+      if (!totalsByCooperative.has(cooperativeId)) {
+        totalsByCooperative.set(cooperativeId, {
+          cooperative_id: cooperativeId,
+          cooperative_code: cooperative.code || cooperative.cooperative_code || '',
+          cooperative_name: cooperative.name || cooperative.cooperative_name || 'Cooperative',
+          total_staff: 0,
+          total_contributions: 0,
+          total_loan_repayments: 0,
+          total_amount: 0,
+          remittances: new Map(),
+        });
+      }
+
+      const group = totalsByCooperative.get(cooperativeId);
+      const staffId = String(line.staff_id || line.staff_number || '');
+      const staffKey = staffId || `${line.first_name || ''}:${line.last_name || ''}`;
+      if (!group.remittances.has(staffKey)) {
+        group.remittances.set(staffKey, {
+          staff_number: line.staff_number,
+          staff_name: `${line.first_name || ''} ${line.last_name || ''}`.trim(),
+          grade_level: line.grade_level,
+          step: line.step,
+          contribution_amount: 0,
+          loan_repayment_amount: 0,
+          amount: 0,
+        });
+        group.total_staff += 1;
+      }
+
+      const remittance = group.remittances.get(staffKey);
+      if (kind === 'contribution') {
+        remittance.contribution_amount += amount;
+        group.total_contributions += amount;
+      } else {
+        remittance.loan_repayment_amount += amount;
+        group.total_loan_repayments += amount;
+      }
+      remittance.amount += amount;
+      group.total_amount += amount;
+      if (staffId) staffIds.add(staffId);
+    };
+
+    for (const { line, deductions } of deductionsByLine) {
+      for (const deduction of deductions) {
+        const amount = typeof deduction?.amount === 'number'
+          ? deduction.amount
+          : parseFloat(deduction?.amount || '0');
+        if (deduction?.is_cooperative && deduction?.cooperative_id) {
+          addRemittance(line, String(deduction.cooperative_id), amount, 'contribution');
+        } else if (deduction?.loan_disbursement_id) {
+          const loanEntity = loanEntityByDisbursement.get(String(deduction.loan_disbursement_id));
+          const cooperativeId = String(deduction?.cooperative_id || loanEntity?.cooperative_id || '');
+          const fallbackEntity = deduction?.cooperative_id
+            ? {
+                cooperative_id: deduction.cooperative_id,
+                cooperative_code: deduction.cooperative_code,
+                cooperative_name: deduction.cooperative_name,
+              }
+            : loanEntity;
+          addRemittance(line, cooperativeId, amount, 'loan_repayment', fallbackEntity);
+        }
+      }
+    }
+
+    const cooperativeReports = Array.from(totalsByCooperative.values())
+      .map((cooperative) => ({
+        ...cooperative,
+        remittances: Array.from(cooperative.remittances.values())
+          .sort(comparePayrollGradeAndStep),
+      }))
+      .sort((a, b) => String(a.cooperative_name).localeCompare(b.cooperative_name));
+
+    return {
+      total_staff: staffIds.size,
+      total_contributions: cooperativeReports.reduce((sum, item) => sum + item.total_contributions, 0),
+      total_loan_repayments: cooperativeReports.reduce((sum, item) => sum + item.total_loan_repayments, 0),
+      total_amount: cooperativeReports.reduce((sum, item) => sum + item.total_amount, 0),
+      cooperatives: cooperativeReports,
+    };
+  }
+
   async getRemittanceReport(month: string, type: string) {
     const moduleAvailability = await this.getModuleAvailability();
     const batch = await this.databaseService.queryOne(
@@ -691,7 +853,10 @@ export class ReportsService {
     if (!batch) return null;
 
     const lines = await this.databaseService.query(
-      `SELECT pl.deductions, s.staff_number, s.first_name, s.last_name, COALESCE(s.pit_remittance_state, 'FCT') as pit_remittance_state
+      `SELECT pl.deductions, s.id as staff_id, s.staff_number, s.first_name, s.last_name,
+              COALESCE(pl.grade_level::text, s.grade_level::text) as grade_level,
+              COALESCE(pl.step::text, s.step::text) as step,
+              COALESCE(s.pit_remittance_state, 'FCT') as pit_remittance_state
        FROM payroll_lines pl
        JOIN staff s ON pl.staff_id = s.id
        WHERE pl.payroll_batch_id = $1`,
@@ -702,9 +867,12 @@ export class ReportsService {
     if (typeLower === 'cooperative' && !moduleAvailability.cooperative_management_enabled) {
       throw new BadRequestException('Cooperative management is currently disabled by admin settings.');
     }
+    if (typeLower === 'cooperative') {
+      return this.getCooperativeRemittanceReport(lines || []);
+    }
 
     let configuredDeduction: { id: string; code: string } | null = null;
-    if (!['tax', 'pension', 'cooperative'].includes(typeLower)) {
+    if (!['tax', 'pension'].includes(typeLower)) {
       const deductionTypeMatch = String(type || '').match(
         /^deduction:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i,
       );
@@ -761,11 +929,6 @@ export class ReportsService {
             return name.includes('pension');
           }
 
-          if (typeLower === 'cooperative') {
-            const t = String(d?.type || '').toLowerCase();
-            return name.includes('coop') || name.includes('contribution') || t === 'cooperative';
-          }
-
           return false;
         });
 
@@ -779,6 +942,8 @@ export class ReportsService {
         return {
           staff_number: l.staff_number,
           staff_name: `${l.first_name} ${l.last_name}`.trim(),
+          grade_level: l.grade_level,
+          step: l.step,
           amount,
           pit_remittance_state: pitState,
         };
@@ -800,7 +965,7 @@ export class ReportsService {
         if (ar !== br) return ar - br;
         const as = String(a.pit_remittance_state || '').localeCompare(String(b.pit_remittance_state || ''), undefined, { sensitivity: 'base' });
         if (as !== 0) return as;
-        return String(a.staff_number || '').localeCompare(String(b.staff_number || ''), undefined, { numeric: true, sensitivity: 'base' });
+        return comparePayrollGradeAndStep(a, b);
       });
 
       const groupMap = new Map<string, { state: string; total_staff: number; total_amount: number; remittances: any[] }>();
@@ -814,6 +979,7 @@ export class ReportsService {
         g.total_amount += row.amount || 0;
         g.remittances.push(row);
       }
+      groupMap.forEach((group) => group.remittances.sort(comparePayrollGradeAndStep));
 
       const grouped_by_state = Array.from(groupMap.values()).sort((a, b) => {
         const ar = stateRank(a.state);
@@ -826,10 +992,11 @@ export class ReportsService {
         total_staff: sorted.length,
         total_amount: total,
         grouped_by_state,
-        remittances: sorted,
+        remittances: grouped_by_state.flatMap((group) => group.remittances),
       };
     }
 
+    remittances.sort(comparePayrollGradeAndStep);
     return {
       total_staff: remittances.length,
       total_amount: total,
@@ -860,6 +1027,8 @@ export class ReportsService {
         s.middle_name,
         s.last_name,
         s.tax_id,
+      COALESCE(pl.grade_level::text, s.grade_level::text) as grade_level,
+      COALESCE(pl.step::text, s.step::text) as step,
         COALESCE(s.pit_remittance_state, 'FCT') as pit_remittance_state
       FROM payroll_lines pl
       JOIN staff s ON pl.staff_id = s.id
@@ -895,6 +1064,8 @@ export class ReportsService {
           staff_number: l.staff_number,
           staff_name: staffName,
           tax_id: taxId,
+          grade_level: l.grade_level,
+          step: l.step,
           pit_remittance_state: pitState,
           payroll_month: month,
           amount,
@@ -902,9 +1073,7 @@ export class ReportsService {
       })
       .filter((r: any) => r.amount > 0)
       .filter((r: any) => (shouldFilterByState ? String(r.pit_remittance_state || '').toLowerCase() === stateLower : true))
-      .sort((a: any, b: any) =>
-        String(a.staff_number || '').localeCompare(String(b.staff_number || ''), undefined, { numeric: true, sensitivity: 'base' }),
-      );
+      .sort(comparePayrollGradeAndStep);
 
     const validation_errors = rows
       .filter((r: any) => !String(r.tax_id || '').trim())
@@ -1750,6 +1919,13 @@ export class ReportsService {
     let paramIndex = 1;
     const baseTable = config.fields[0].table;
     const tablesUsed = this.getTablesUsed(config);
+    const hasStaffRows = tablesUsed.has('staff') ||
+      Array.from(tablesUsed).some((table) => STAFF_ROW_SOURCE_TABLES.has(table));
+    const hasAggregates = (config.groupBy?.length || 0) > 0 ||
+      config.fields.some((field) => Boolean(field.aggregate));
+    if (hasStaffRows && !hasAggregates) {
+      tablesUsed.add('staff');
+    }
     const { fromClause, tableRefs } = this.resolveJoinPlan(baseTable, tablesUsed, config.joins || []);
 
     // Build SELECT clause
@@ -1814,11 +1990,27 @@ export class ReportsService {
 
     // Build ORDER BY clause
     let orderByClause = '';
+    const orderFields: string[] = [];
+    if (hasStaffRows && !hasAggregates) {
+      const staffRef = tableRefs.get('staff');
+      const payrollLinesRef = tableRefs.get('payroll_lines');
+      const gradeRef = payrollLinesRef
+        ? `COALESCE(${payrollLinesRef}.grade_level::text, ${staffRef}.grade_level::text)`
+        : `${staffRef}.grade_level::text`;
+      const stepRef = payrollLinesRef
+        ? `COALESCE(${payrollLinesRef}.step::text, ${staffRef}.step::text)`
+        : `${staffRef}.step::text`;
+      const staffNumberRef = `${staffRef}.staff_number`;
+
+      orderFields.push(buildPayrollGradeStepOrderBy(gradeRef, stepRef, staffNumberRef));
+    }
     if (config.orderBy && config.orderBy.length > 0) {
-      const orderFields = config.orderBy
+      orderFields.push(...config.orderBy
         .map(o => `${this.buildFieldReference(tableRefs, o.table, o.field)} ${String(o.direction).toUpperCase()}`)
-        .join(', ');
-      orderByClause = `ORDER BY ${orderFields}`;
+      );
+    }
+    if (orderFields.length > 0) {
+      orderByClause = `ORDER BY ${orderFields.join(', ')}`;
     }
 
     // Build LIMIT/OFFSET clause

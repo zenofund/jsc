@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
 import { DatabaseService } from '../../common/database/database.service';
+import { buildPayrollGradeStepOrderBy } from '../reports/payroll-grade-sort';
 import {
   BANK_SORT_CODES,
   bankNameMatchesCode,
@@ -657,7 +658,11 @@ export class BankService {
     await this.findOnePaymentBatch(id);
 
     return this.databaseService.query(
-      'SELECT * FROM payment_transactions WHERE payment_batch_id = $1 ORDER BY staff_number',
+      `SELECT pt.*, s.grade_level, s.step
+       FROM payment_transactions pt
+       LEFT JOIN staff s ON s.staff_number = pt.staff_number
+       WHERE pt.payment_batch_id = $1
+       ORDER BY ${buildPayrollGradeStepOrderBy('s.grade_level', 's.step', 'pt.staff_number')}`,
       [id],
     );
   }
@@ -734,7 +739,11 @@ export class BankService {
       throw new BadRequestException('Excel preview is only available for E-Mandate payment batches');
     }
     const transactions = await this.databaseService.query(
-      "SELECT * FROM payment_transactions WHERE payment_batch_id = $1 AND status != 'failed' ORDER BY staff_number",
+      `SELECT pt.*, s.grade_level, s.step
+       FROM payment_transactions pt
+       LEFT JOIN staff s ON s.staff_number = pt.staff_number
+       WHERE pt.payment_batch_id = $1 AND pt.status != 'failed'
+       ORDER BY ${buildPayrollGradeStepOrderBy('s.grade_level', 's.step', 'pt.staff_number')}`,
       [id],
     );
     const paymentDate = this.getPaymentDate(batch);
@@ -757,7 +766,11 @@ export class BankService {
   async generatePaymentFile(id: string, userId: string) {
     const batch = await this.findOnePaymentBatch(id);
     const transactions = await this.databaseService.query(
-      "SELECT * FROM payment_transactions WHERE payment_batch_id = $1 AND status != 'failed' ORDER BY staff_number",
+      `SELECT pt.*, s.grade_level, s.step
+       FROM payment_transactions pt
+       LEFT JOIN staff s ON s.staff_number = pt.staff_number
+       WHERE pt.payment_batch_id = $1 AND pt.status != 'failed'
+       ORDER BY ${buildPayrollGradeStepOrderBy('s.grade_level', 's.step', 'pt.staff_number')}`,
       [id],
     );
 

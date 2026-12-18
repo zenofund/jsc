@@ -1,36 +1,24 @@
-type PayrollGradeStep = {
-  grade_level?: string | number | null;
-  step?: string | number | null;
-  staff_number?: string | null;
-};
+import { compareStaffByHierarchy, type StaffHierarchyRecord } from '../../../../lib/staff-ordering';
 
-function parseGrade(value: PayrollGradeStep['grade_level']) {
-  const grade = String(value ?? '').trim().replace(/^GL\s*/i, '');
-  const category = grade.match(/^CAT\s*(\d+)/i);
-  if (category) {
-    return { rank: 2, value: Number(category[1]) || 0 };
-  }
-
-  const numericGrade = grade.match(/\d+/);
-  return numericGrade
-    ? { rank: 1, value: Number(numericGrade[0]) || 0 }
-    : { rank: 0, value: 0 };
+export function comparePayrollGradeAndStep(a: StaffHierarchyRecord, b: StaffHierarchyRecord) {
+  return compareStaffByHierarchy(a, b);
 }
 
-function parseStep(value: PayrollGradeStep['step']) {
-  const match = String(value ?? '').match(/\d+/);
-  return match ? Number(match[0]) : Number.NEGATIVE_INFINITY;
-}
+export function buildPayrollGradeStepOrderBy(
+  gradeExpression: string,
+  stepExpression: string,
+  staffNumberExpression: string,
+) {
+  const grade = `UPPER(REGEXP_REPLACE(REGEXP_REPLACE(BTRIM(COALESCE((${gradeExpression})::text, '')), '[[:space:]]', '', 'g'), '-', '', 'g'))`;
+  const step = `COALESCE(NULLIF(REGEXP_REPLACE(COALESCE((${stepExpression})::text, ''), '[^0-9]', '', 'g'), ''), '0')::numeric`;
 
-export function comparePayrollGradeAndStep(a: PayrollGradeStep, b: PayrollGradeStep) {
-  const gradeA = parseGrade(a.grade_level);
-  const gradeB = parseGrade(b.grade_level);
-  if (gradeA.rank !== gradeB.rank) return gradeB.rank - gradeA.rank;
-  if (gradeA.value !== gradeB.value) return gradeB.value - gradeA.value;
-
-  const stepA = parseStep(a.step);
-  const stepB = parseStep(b.step);
-  if (stepA !== stepB) return stepB - stepA;
-
-  return String(a.staff_number || '').localeCompare(String(b.staff_number || ''));
+  return [
+    `CASE WHEN ${grade} = 'CAT4' THEN 0 WHEN ${grade} = 'CAT1' THEN 1 ELSE 2 END ASC`,
+    `CASE WHEN ${grade} ~ '^(GL)?[0-9]+$' THEN 0 ELSE 1 END ASC`,
+    `CASE WHEN ${grade} ~ '^(GL)?[0-9]+$' THEN REGEXP_REPLACE(${grade}, '^GL', '')::numeric END DESC NULLS LAST`,
+    `CASE WHEN ${grade} !~ '^(GL)?[0-9]+$' AND ${grade} ~ '[0-9]+' THEN SUBSTRING(${grade} FROM '[0-9]+')::numeric END DESC NULLS LAST`,
+    `${grade} DESC`,
+    `${step} DESC`,
+    `${staffNumberExpression} ASC NULLS LAST`,
+  ].join(', ');
 }

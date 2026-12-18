@@ -87,7 +87,6 @@ export function ApprovalsPageEnhanced() {
   const [approvalPayrollTotalPages, setApprovalPayrollTotalPages] = useState(1);
   const [approvalPayrollTotalLines, setApprovalPayrollTotalLines] = useState(0);
   const [approvalPayrollSearch, setApprovalPayrollSearch] = useState('');
-  const [approvalPayrollSort, setApprovalPayrollSort] = useState<'asc' | 'desc'>('desc');
   const approvalPayrollLinesRequestId = useRef(0);
   const canReadAllowanceAdjustments = hasPermission(user, 'staff.allowance.read');
   const canReadDeductionAdjustments = hasPermission(user, 'staff.deduction.read');
@@ -394,20 +393,17 @@ export function ApprovalsPageEnhanced() {
 
   const loadApprovalPayrollLines = async (
     batch: PayrollBatch,
-    options: { page?: number; search?: string; sort?: 'asc' | 'desc' } = {},
+    options: { page?: number; search?: string } = {},
   ) => {
     const requestId = ++approvalPayrollLinesRequestId.current;
     const page = options.page ?? 1;
     const search = options.search ?? '';
-    const sort = options.sort ?? approvalPayrollSort;
-
     setApprovalPayrollLinesLoading(true);
     try {
       const response = await payrollAPI.getPayrollLines(batch.id, {
         page,
         limit: 100,
         search,
-        sort,
       });
       if (requestId !== approvalPayrollLinesRequestId.current) return;
 
@@ -454,10 +450,9 @@ export function ApprovalsPageEnhanced() {
     setApprovalPayrollTotalPages(1);
     setApprovalPayrollTotalLines(0);
     setApprovalPayrollSearch('');
-    setApprovalPayrollSort('desc');
     setShowApprovalModal(false);
     setShowPayrollLinesModal(true);
-    await loadApprovalPayrollLines(batch, { page: 1, search: '', sort: 'desc' });
+    await loadApprovalPayrollLines(batch, { page: 1, search: '' });
   };
 
   const handleCloseApprovalPayrollLines = () => {
@@ -477,7 +472,6 @@ export function ApprovalsPageEnhanced() {
       await loadApprovalPayrollLines(approvalPayrollBatch, {
         page,
         search: approvalPayrollSearch,
-        sort: approvalPayrollSort,
       });
     }
   };
@@ -488,17 +482,6 @@ export function ApprovalsPageEnhanced() {
     await loadApprovalPayrollLines(approvalPayrollBatch, {
       page: 1,
       search,
-      sort: approvalPayrollSort,
-    });
-  };
-
-  const handleApprovalPayrollSortChange = async (sort: 'asc' | 'desc') => {
-    if (!approvalPayrollBatch) return;
-    setApprovalPayrollSort(sort);
-    await loadApprovalPayrollLines(approvalPayrollBatch, {
-      page: approvalPayrollPage,
-      search: approvalPayrollSearch,
-      sort,
     });
   };
 
@@ -1257,8 +1240,6 @@ export function ApprovalsPageEnhanced() {
         totalPages={approvalPayrollTotalPages}
         onPageChange={handleApprovalPayrollPageChange}
         onSearchChange={handleApprovalPayrollSearchChange}
-        onSortChange={handleApprovalPayrollSortChange}
-        sortDirection={approvalPayrollSort}
       />
     </div>
   );

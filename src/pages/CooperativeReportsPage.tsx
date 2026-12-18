@@ -22,6 +22,7 @@ import { PageSkeleton } from '../components/PageLoader';
 import { useSystemSettings } from '../contexts/SystemSettingsContext';
 import { isFeatureDisabledError } from '../lib/feature-toggle-errors';
 import { cooperativeAPI, disbursementAPI } from '../lib/loanAPI';
+import { compareStaffByHierarchy, sortStaffByHierarchy } from '../lib/staff-ordering';
 import type { Cooperative, CooperativeMember, CooperativeContribution, LoanDisbursement } from '../types/entities';
 import { toast } from 'sonner';
 
@@ -203,10 +204,10 @@ export function CooperativeReportsPage() {
       if (selectedCooperative !== 'all') filters.cooperative_id = selectedCooperative;
 
       const contributions = await cooperativeAPI.getContributions(filters);
-      return contributions
+      return sortStaffByHierarchy<CooperativeContribution>(contributions
         .filter((contribution: CooperativeContribution) =>
           isWithinDateRange(contribution.payment_date || contribution.created_at, dateRange),
-        )
+        ))
         .map((contribution: CooperativeContribution) => ({
           payment_date: contribution.payment_date || contribution.created_at,
           staff_name: contribution.staff_name,
@@ -228,7 +229,7 @@ export function CooperativeReportsPage() {
         )
         .filter((loan: any) => isWithinDateRange(loan.disbursement_date || loan.created_at, dateRange));
 
-      return loans.map((loan: any) => ({
+      return sortStaffByHierarchy(loans).map((loan: any) => ({
         disbursement_date: loan.disbursement_date || loan.created_at,
         staff_name: loan.staff_name,
         staff_number: loan.staff_number,
@@ -245,7 +246,7 @@ export function CooperativeReportsPage() {
       if (selectedCooperative !== 'all') filters.cooperative_id = selectedCooperative;
 
       const members = await cooperativeAPI.getAllMembers(filters);
-      return members.map((member: CooperativeMember) => ({
+      return sortStaffByHierarchy<CooperativeMember>(members).map((member: CooperativeMember) => ({
         member_number: member.member_number,
         staff_name: member.staff_name,
         staff_number: member.staff_number,
@@ -270,6 +271,7 @@ export function CooperativeReportsPage() {
 
     return Array.from(membershipsByStaff.entries())
       .filter(([, memberships]) => memberships.length > 1)
+      .sort(([, a], [, b]) => compareStaffByHierarchy(a[0], b[0]))
       .map(([staffId, memberships]) => ({
         staff_id: staffId,
         staff_name: memberships[0]?.staff_name,
@@ -755,14 +757,14 @@ function ContributionsReport({
   };
 
   const filteredContributions = useMemo(() => {
-    if (!searchQuery.trim()) return contributions;
+    if (!searchQuery.trim()) return sortStaffByHierarchy(contributions);
     const query = searchQuery.toLowerCase();
-    return contributions.filter(c => 
+    return sortStaffByHierarchy(contributions.filter(c =>
       c.staff_name?.toLowerCase().includes(query) ||
       c.staff_number?.toLowerCase().includes(query) ||
       c.cooperative_name?.toLowerCase().includes(query) ||
       c.contribution_type?.toLowerCase().includes(query)
-    );
+    ));
   }, [contributions, searchQuery]);
 
   const totalPages = Math.ceil(filteredContributions.length / itemsPerPage);
@@ -978,14 +980,14 @@ function LoansReport({
   };
 
   const filteredLoans = useMemo(() => {
-    if (!searchQuery.trim()) return loans;
+    if (!searchQuery.trim()) return sortStaffByHierarchy(loans);
     const query = searchQuery.toLowerCase();
-    return loans.filter((l: any) => 
+    return sortStaffByHierarchy(loans.filter((l: any) =>
       l.staff_name?.toLowerCase().includes(query) ||
       l.staff_number?.toLowerCase().includes(query) ||
       l.cooperative_name?.toLowerCase().includes(query) ||
       l.status?.toLowerCase().includes(query)
-    );
+    ));
   }, [loans, searchQuery]);
 
   const totalPages = Math.ceil(filteredLoans.length / itemsPerPage);
@@ -1168,14 +1170,14 @@ function MembersReport({ cooperatives, selectedCooperativeId }: { cooperatives: 
   };
 
   const filteredMembers = useMemo(() => {
-    if (!searchQuery.trim()) return members;
+    if (!searchQuery.trim()) return sortStaffByHierarchy(members);
     const query = searchQuery.toLowerCase();
-    return members.filter(m => 
+    return sortStaffByHierarchy(members.filter(m =>
       m.staff_name?.toLowerCase().includes(query) ||
       m.staff_number?.toLowerCase().includes(query) ||
       m.member_number?.toLowerCase().includes(query) ||
       m.cooperative_name?.toLowerCase().includes(query)
-    );
+    ));
   }, [members, searchQuery]);
 
   const activeMembers = members.filter(m => m.status === 'active');
@@ -1355,7 +1357,9 @@ function CrossCooperativeReport({ cooperatives }: { cooperatives: Cooperative[] 
   };
 
   // Calculate stats
-  const multiCooperativeStaff = Array.from(staffMemberships.entries()).filter(([_, memberships]) => memberships.length > 1);
+  const multiCooperativeStaff = Array.from(staffMemberships.entries())
+    .filter(([, memberships]) => memberships.length > 1)
+    .sort(([, a], [, b]) => compareStaffByHierarchy(a[0], b[0]));
   const maxMemberships = Math.max(...Array.from(staffMemberships.values()).map(m => m.length), 0);
 
   const filteredStaff = useMemo(() => {

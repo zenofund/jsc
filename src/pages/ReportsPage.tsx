@@ -16,6 +16,7 @@ import { formatCurrency, formatCompactCurrency } from '../utils/format';
 import { loadPdfMake } from '../utils/loadPdfMake';
 import { exportSpreadsheet } from '../utils/exportSpreadsheet';
 import { getVarianceDelta } from '../lib/variance';
+import { sortStaffByHierarchy } from '../lib/staff-ordering';
 
 type RemittanceDeductionType = { id: string; code: string; name: string };
 
@@ -51,7 +52,9 @@ export function ReportsPage() {
     : '';
   const remittanceReportLabel = remittanceType === 'tax'
     ? 'Tax (PAYE)'
-    : remittanceDeductions.find((deduction) => deduction.id === selectedRemittanceDeductionId)?.name || 'Remittance';
+    : remittanceType === 'cooperative'
+      ? 'Cooperative'
+      : remittanceDeductions.find((deduction) => deduction.id === selectedRemittanceDeductionId)?.name || 'Remittance';
   const remittanceFileName = remittanceReportLabel
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '_')
@@ -84,20 +87,6 @@ export function ReportsPage() {
   const formatScheduleGradeAndStep = (gradeLevel: unknown, step: unknown) => {
     const grade = formatScheduleGradeLevel(gradeLevel).replace(/^GL\s*/i, '');
     return grade ? `GL ${grade}/${step ?? '-'}` : 'N/A';
-  };
-
-  const sortStaffByGradeDesc = (staffRows: any[]) => {
-    return [...(staffRows || [])].sort((a: any, b: any) => {
-      const glA = toNumber(a?.salary_info?.grade_level);
-      const glB = toNumber(b?.salary_info?.grade_level);
-      if (glA !== glB) return glB - glA;
-      const stepA = toNumber(a?.salary_info?.step);
-      const stepB = toNumber(b?.salary_info?.step);
-      if (stepA !== stepB) return stepB - stepA;
-      const staffA = String(a?.staff_number || '');
-      const staffB = String(b?.staff_number || '');
-      return staffA.localeCompare(staffB);
-    });
   };
 
   const sortGradeEntriesDesc = (gradeMap: Record<string, number>) => {
@@ -218,7 +207,7 @@ export function ReportsPage() {
       const state = String(payeScheduleState || 'FCT').trim() || 'FCT';
       const schedule = await reportAPI.getPayeSchedule(selectedMonth, state, 'json');
       const rows = Array.isArray(schedule?.rows)
-        ? schedule.rows.map((row: any, index: number) => ({
+        ? sortStaffByHierarchy(schedule.rows).map((row: any, index: number) => ({
             sn: index + 1,
             staff_number: row.staff_number,
             staff_name: row.staff_name,
@@ -271,7 +260,7 @@ export function ReportsPage() {
 
       if (activeTab === 'staff') {
         const totalStaff = reportData.staff?.length || 0;
-        const sortedStaff = sortStaffByGradeDesc(reportData.staff || []);
+        const sortedStaff = sortStaffByHierarchy(reportData.staff || []);
         const rows = sortedStaff.map((staff: any) => ({
           staff_number: staff.staff_number,
           first_name: staff.bio_data.first_name,
@@ -312,7 +301,7 @@ export function ReportsPage() {
                 ? reportData.summary.total_deductions 
                 : (reportData.lines?.reduce((sum: number, line: any) => sum + (line.total_deductions || 0), 0) || 0)
         };
-        const rows = (reportData.lines || []).map((line: any) => ({
+        const rows = sortStaffByHierarchy(reportData.lines || []).map((line: any) => ({
           staff_number: line.staff_number,
           staff_name: line.staff_name,
           basic_salary: formatAmount(line.basic_salary),
@@ -366,9 +355,11 @@ export function ReportsPage() {
 
       } else if (activeTab === 'bank-schedule') {
         const totals = reportData?.totals || {};
-        const scheduleLines = (reportData?.groups || []).flatMap((group: any) => group.lines || []);
+        const scheduleLines = (reportData?.groups || []).flatMap((group: any) =>
+          sortStaffByHierarchy(group.lines || []),
+        );
         const rows = (reportData?.groups || []).flatMap((group: any) =>
-          (group.lines || []).map((line: any) => ({
+          sortStaffByHierarchy(group.lines || []).map((line: any) => ({
             group_label: group.group_label,
             bank_name: group.bank_name,
             staff_number: line.staff_number,
@@ -466,7 +457,7 @@ export function ReportsPage() {
           const prefix = item.kind === 'allowance' ? 'allowance_values' : 'deduction_values';
           columns.push({ key: `${prefix}_variance_${item.key}`, label: `${item.label} Difference (${month2} - ${month1})` });
         });
-        const rows = (reportData.rows || []).map((row: any) => {
+        const rows = sortStaffByHierarchy(reportData.rows || []).map((row: any) => {
           const exportRow: any = { ...row };
           financialFields.forEach(([key]) => {
             exportRow[`${key}_variance`] = formatAmount(getVarianceDelta(row[`${key}_month2`], row[`${key}_month1`]));
@@ -502,16 +493,37 @@ export function ReportsPage() {
 
       } else if (activeTab === 'remittance') {
         const groups = Array.isArray(reportData.grouped_by_state) ? reportData.grouped_by_state : null;
+        const cooperativeGroups = Array.isArray(reportData.cooperatives) ? reportData.cooperatives : [];
         const rows = Array.isArray(reportData.remittances) ? reportData.remittances : [];
-        const totalAmount = rows.reduce((sum: number, rem: any) => sum + (rem.amount || 0), 0) || 0;
-        const totalStaff = rows.length || 0;
+        const totalAmount = remittanceType === 'cooperative'
+          ? Number(reportData.total_amount || 0)
+          : rows.reduce((sum: number, rem: any) => sum + (rem.amount || 0), 0) || 0;
+        const totalStaff = remittanceType === 'cooperative'
+          ? Number(reportData.total_staff || 0)
+          : rows.length || 0;
 
-        const exportRows = rows.map((rem: any) => ({
-          pit_remittance_state: remittanceType === 'tax' ? rem.pit_remittance_state || 'FCT' : '',
-          staff_number: rem.staff_number,
-          staff_name: rem.staff_name,
-          amount: formatAmount(rem.amount),
-        }));
+        const cooperativeExportRows = cooperativeGroups.flatMap((cooperative: any) =>
+          sortStaffByHierarchy(cooperative.remittances || []).map((rem: any) => ({
+            cooperative_code: cooperative.cooperative_code,
+            cooperative_name: cooperative.cooperative_name,
+            staff_number: rem.staff_number,
+            staff_name: rem.staff_name,
+            contribution_amount: formatAmount(rem.contribution_amount),
+            loan_repayment_amount: formatAmount(rem.loan_repayment_amount),
+            amount: formatAmount(rem.amount),
+          })),
+        );
+        const taxExportRows = remittanceType === 'tax' && groups
+          ? groups.flatMap((group: any) => sortStaffByHierarchy(group.remittances || []))
+          : sortStaffByHierarchy(rows);
+        const exportRows = remittanceType === 'cooperative'
+          ? cooperativeExportRows
+          : taxExportRows.map((rem: any) => ({
+            pit_remittance_state: remittanceType === 'tax' ? rem.pit_remittance_state || 'FCT' : '',
+            staff_number: rem.staff_number,
+            staff_name: rem.staff_name,
+            amount: formatAmount(rem.amount),
+          }));
 
         exportSpreadsheet({
           title: `${remittanceReportLabel.toUpperCase()} Remittance Report - ${selectedMonth}`,
@@ -520,6 +532,12 @@ export function ReportsPage() {
             { label: 'Organization', value: organizationName },
             { label: 'Total Staff', value: String(totalStaff) },
             { label: 'Total Amount', value: formatAmount(totalAmount) },
+            ...(remittanceType === 'cooperative'
+              ? [
+                  { label: 'Total Contributions', value: formatAmount(reportData.total_contributions) },
+                  { label: 'Total Loan Repayments', value: formatAmount(reportData.total_loan_repayments) },
+                ]
+              : []),
             ...(remittanceType === 'tax' && groups
               ? groups.map((g: any) => ({
                   label: `PIT State ${String(g.state || 'FCT')}`,
@@ -528,8 +546,17 @@ export function ReportsPage() {
               : []),
             { label: 'Generated At', value: new Date().toLocaleString() },
           ],
-          columns:
-            remittanceType === 'tax'
+          columns: remittanceType === 'cooperative'
+            ? [
+                { key: 'cooperative_code', label: 'Cooperative Code' },
+                { key: 'cooperative_name', label: 'Cooperative' },
+                { key: 'staff_number', label: 'Staff Number' },
+                { key: 'staff_name', label: 'Staff Name' },
+                { key: 'contribution_amount', label: 'Contributions' },
+                { key: 'loan_repayment_amount', label: 'Loan Repayments' },
+                { key: 'amount', label: 'Total' },
+              ]
+            : remittanceType === 'tax'
               ? [
                   { key: 'pit_remittance_state', label: 'PIT Remittance State' },
                   { key: 'staff_number', label: 'Staff Number' },
@@ -562,7 +589,8 @@ export function ReportsPage() {
         const num = typeof val === 'string' ? parseFloat(val) : val;
         return isNaN(num) ? '0.00' : num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       };
-      const rows = (selectedBank.lines || []).map((line: any) => ({
+      const sortedLines = sortStaffByHierarchy(selectedBank.lines || []);
+      const rows = sortedLines.map((line: any) => ({
         bank_name: line.bank_name,
         staff_number: line.staff_number,
         staff_name: line.staff_name,
@@ -595,11 +623,11 @@ export function ReportsPage() {
         account_number: '',
         ...Object.fromEntries(scheduleComponentColumns.map(({ key }) => [
           key,
-          formatAmount(sumAmountColumn(selectedBank.lines || [], key)),
+          formatAmount(sumAmountColumn(sortedLines, key)),
         ])),
-        gross_pay: formatAmount(sumAmountColumn(selectedBank.lines || [], 'gross_pay')),
-        total_deductions: formatAmount(sumAmountColumn(selectedBank.lines || [], 'total_deductions')),
-        net_pay: formatAmount(sumAmountColumn(selectedBank.lines || [], 'net_pay')),
+        gross_pay: formatAmount(sumAmountColumn(sortedLines, 'gross_pay')),
+        total_deductions: formatAmount(sumAmountColumn(sortedLines, 'total_deductions')),
+        net_pay: formatAmount(sumAmountColumn(sortedLines, 'net_pay')),
       };
 
       exportSpreadsheet({
@@ -712,7 +740,7 @@ export function ReportsPage() {
           ]
         ];
 
-        const sortedStaff = sortStaffByGradeDesc(reportData.staff || []);
+        const sortedStaff = sortStaffByHierarchy(reportData.staff || []);
         sortedStaff.forEach((staff: any) => {
           tableBody.push([
             { text: staff.staff_number || 'N/A', style: 'tableCell' },
@@ -771,7 +799,7 @@ export function ReportsPage() {
           ]
         ];
 
-        const payrollLines = reportData.lines || [];
+        const payrollLines = sortStaffByHierarchy(reportData.lines || []);
         payrollLines.forEach((line: any) => {
           tableBody.push([
             { text: line.staff_number || 'N/A', style: 'tableCell' },
@@ -866,7 +894,7 @@ export function ReportsPage() {
             ],
           ];
 
-          const groupLines = group.lines || [];
+          const groupLines = sortStaffByHierarchy(group.lines || []);
           groupLines.forEach((line: any) => {
             tableBody.push([
               ...(bankScheduleGrouping === 'bank_group' ? [{ text: line.bank_name || group.bank_name || 'N/A', style: 'tableCell' }] : []),
@@ -967,13 +995,20 @@ export function ReportsPage() {
           {
             columns: [
               { text: `Total Staff: ${reportData.total_staff || 0}`, width: '*' },
-              { text: `Total Remittance: ${formatPDFCurrency(reportData.total_amount || 0)}`, width: '*' }
+              { text: `Total Remittance: ${formatPDFCurrency(reportData.total_amount || 0)}`, width: '*' },
+              ...(remittanceType === 'cooperative'
+                ? [
+                    { text: `Contributions: ${formatPDFCurrency(reportData.total_contributions || 0)}`, width: '*' },
+                    { text: `Loan Repayments: ${formatPDFCurrency(reportData.total_loan_repayments || 0)}`, width: '*' },
+                  ]
+                : []),
             ],
             margin: [0, 0, 0, 10]
           }
         );
 
         const groups = Array.isArray(reportData.grouped_by_state) ? reportData.grouped_by_state : null;
+        const cooperativeGroups = Array.isArray(reportData.cooperatives) ? reportData.cooperatives : [];
         const rows = Array.isArray(reportData.remittances) ? reportData.remittances : [];
 
         if (remittanceType === 'tax' && groups) {
@@ -1014,6 +1049,54 @@ export function ReportsPage() {
               layout: tableLayout
             });
           });
+        } else if (remittanceType === 'cooperative') {
+          cooperativeGroups.forEach((cooperative: any) => {
+            docDefinition.content.push(
+              {
+                text: `${cooperative.cooperative_name || 'Cooperative'}${cooperative.cooperative_code ? ` (${cooperative.cooperative_code})` : ''}`,
+                style: 'subheader',
+                alignment: 'left',
+                margin: [0, 10, 0, 4],
+              },
+              {
+                columns: [
+                  { text: `Staff: ${cooperative.total_staff || 0}`, width: '*' },
+                  { text: `Contributions: ${formatPDFCurrency(cooperative.total_contributions || 0)}`, width: '*' },
+                  { text: `Loan Repayments: ${formatPDFCurrency(cooperative.total_loan_repayments || 0)}`, width: '*' },
+                  { text: `Total: ${formatPDFCurrency(cooperative.total_amount || 0)}`, width: '*' },
+                ],
+                margin: [0, 0, 0, 6],
+              },
+            );
+
+            const tableBody = [
+              [
+                { text: 'Staff Number', style: 'tableHeader' },
+                { text: 'Staff Name', style: 'tableHeader' },
+                { text: 'Contributions', style: 'tableHeader', alignment: 'right' },
+                { text: 'Loan Repayments', style: 'tableHeader', alignment: 'right' },
+                { text: 'Total', style: 'tableHeader', alignment: 'right' },
+              ],
+            ];
+            sortStaffByHierarchy(cooperative.remittances || []).forEach((rem: any) => {
+              tableBody.push([
+                { text: rem.staff_number || 'N/A', style: 'tableCell' },
+                { text: rem.staff_name || 'N/A', style: 'tableCell' },
+                { text: formatPDFCurrency(rem.contribution_amount || 0), style: 'tableCell', alignment: 'right' },
+                { text: formatPDFCurrency(rem.loan_repayment_amount || 0), style: 'tableCell', alignment: 'right' },
+                { text: formatPDFCurrency(rem.amount || 0), style: 'tableCell', alignment: 'right' },
+              ]);
+            });
+
+            docDefinition.content.push({
+              table: {
+                headerRows: 1,
+                widths: ['auto', '*', 'auto', 'auto', 'auto'],
+                body: tableBody,
+              },
+              layout: tableLayout,
+            });
+          });
         } else {
           const tableBody = [
             [
@@ -1024,7 +1107,7 @@ export function ReportsPage() {
             ]
           ];
 
-          rows.forEach((rem: any) => {
+          sortStaffByHierarchy(rows).forEach((rem: any) => {
             tableBody.push([
               ...(remittanceType === 'tax' ? [{ text: rem.pit_remittance_state || 'FCT', style: 'tableCell' }] : []),
               { text: rem.staff_number || 'N/A', style: 'tableCell' },
@@ -1148,7 +1231,7 @@ export function ReportsPage() {
         ],
       ];
 
-      const selectedLines = selectedBank.lines || [];
+      const selectedLines = sortStaffByHierarchy(selectedBank.lines || []);
       selectedLines.forEach((line: any) => {
         tableBody.push([
           ...(bankScheduleGrouping === 'bank_group' ? [{ text: line.bank_name || selectedBank.bank_name || 'N/A', style: 'tableCell' }] : []),
@@ -1378,9 +1461,9 @@ export function ReportsPage() {
           <div className="bg-card border border-border rounded-lg p-6">
             <h3 className="font-semibold text-card-foreground mb-4">Staff Details</h3>
             {(() => {
-              const sortedStaff = sortStaffByGradeDesc(reportData.staff || []);
+              const sortedStaff = sortStaffByHierarchy<any>(reportData.staff || []);
               return (
-            <DataTable
+            <DataTable<any>
               data={sortedStaff}
               columns={[
                 { header: 'Staff Number', accessor: 'staff_number' as keyof any, sortable: true },
@@ -1453,8 +1536,8 @@ export function ReportsPage() {
               {/* Payroll Lines */}
               <div className="bg-card rounded-lg border border-border p-6">
                 <h3 className="font-semibold text-card-foreground mb-4">Payroll Lines - {selectedMonth}</h3>
-                <DataTable
-                  data={reportData.lines || []}
+                <DataTable<any>
+                  data={sortStaffByHierarchy<any>(reportData.lines || [])}
                   columns={[
                     { header: 'Staff Number', accessor: 'staff_number' as keyof any },
                     { header: 'Staff Name', accessor: 'staff_name' as keyof any },
@@ -1880,6 +1963,7 @@ export function ReportsPage() {
                   className="w-full px-3 py-2 border border-border rounded-lg bg-input-background dark:bg-gray-800 text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                 >
                   <option value="tax">Tax (PAYE)</option>
+                  <option value="cooperative">Cooperative</option>
                   {remittanceDeductions.map((deduction) => (
                     <option key={deduction.id} value={`deduction:${deduction.id}`}>
                       {deduction.name} ({deduction.code})
@@ -1922,11 +2006,23 @@ export function ReportsPage() {
           {reportData ? (
             <>
               {/* Summary */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className={`grid grid-cols-1 ${remittanceType === 'cooperative' ? 'md:grid-cols-4' : 'md:grid-cols-2'} gap-4`}>
                 <div className="bg-card rounded-lg border border-border p-4 sm:p-6">
                   <div className="text-sm text-muted-foreground mb-1">Total Staff</div>
                   <div className="text-2xl font-semibold text-foreground">{reportData.total_staff || 0}</div>
                 </div>
+                {remittanceType === 'cooperative' && (
+                  <>
+                    <div className="bg-card rounded-lg border border-border p-4 sm:p-6">
+                      <div className="text-sm text-muted-foreground mb-1">Total Contributions</div>
+                      <div className="text-2xl font-semibold text-foreground">{formatCurrency(reportData.total_contributions || 0)}</div>
+                    </div>
+                    <div className="bg-card rounded-lg border border-border p-4 sm:p-6">
+                      <div className="text-sm text-muted-foreground mb-1">Total Loan Repayments</div>
+                      <div className="text-2xl font-semibold text-foreground">{formatCurrency(reportData.total_loan_repayments || 0)}</div>
+                    </div>
+                  </>
+                )}
                 <div className="bg-card rounded-lg border border-border p-4 sm:p-6">
                   <div className="text-sm text-muted-foreground mb-1">Total Remittance</div>
                   <div className="text-2xl font-semibold text-blue-700">{formatCurrency(reportData.total_amount)}</div>
@@ -1938,7 +2034,41 @@ export function ReportsPage() {
                 <h3 className="font-semibold text-card-foreground mb-4 capitalize">
                   {remittanceReportLabel} Remittance for {selectedMonth}
                 </h3>
-                {remittanceType === 'tax' && Array.isArray(reportData.grouped_by_state) ? (
+                {remittanceType === 'cooperative' ? (
+                  Array.isArray(reportData.cooperatives) && reportData.cooperatives.length > 0 ? (
+                    <div className="space-y-6">
+                      {reportData.cooperatives.map((cooperative: any) => (
+                        <div key={cooperative.cooperative_id} className="border-t border-border py-4">
+                          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2 mb-3">
+                            <div className="font-semibold text-card-foreground">
+                              {cooperative.cooperative_name}
+                              {cooperative.cooperative_code ? ` (${cooperative.cooperative_code})` : ''}
+                            </div>
+                            <div className="text-sm text-muted-foreground">
+                              Contributions: {formatCurrency(cooperative.total_contributions || 0)}
+                              {' · '}Loan repayments: {formatCurrency(cooperative.total_loan_repayments || 0)}
+                              {' · '}Total: {formatCurrency(cooperative.total_amount || 0)}
+                            </div>
+                          </div>
+                          <DataTable<any>
+                            data={sortStaffByHierarchy<any>(cooperative.remittances || [])}
+                            columns={[
+                              { header: 'Staff Number', accessor: 'staff_number' as keyof any },
+                              { header: 'Staff Name', accessor: 'staff_name' as keyof any },
+                              { header: 'Contributions', accessor: (row: any) => formatCurrency(row.contribution_amount) },
+                              { header: 'Loan Repayments', accessor: (row: any) => formatCurrency(row.loan_repayment_amount) },
+                              { header: 'Total', accessor: (row: any) => formatCurrency(row.amount) },
+                            ]}
+                            searchable
+                            searchPlaceholder={`Search ${cooperative.cooperative_name} remittances...`}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-muted-foreground text-center py-8">No cooperative remittances for this month</p>
+                  )
+                ) : remittanceType === 'tax' && Array.isArray(reportData.grouped_by_state) ? (
                   <div className="space-y-6">
                     {reportData.grouped_by_state.map((g: any) => (
                       <div key={g.state || 'FCT'} className="border-t border-border py-4">
@@ -1950,8 +2080,8 @@ export function ReportsPage() {
                             Subtotal: {formatCurrency(g.total_amount || 0)} ({g.total_staff || 0} staff)
                           </div>
                         </div>
-                        <DataTable
-                          data={g.remittances || []}
+                        <DataTable<any>
+                          data={sortStaffByHierarchy<any>(g.remittances || [])}
                           columns={[
                             { header: 'Staff Number', accessor: 'staff_number' as keyof any },
                             { header: 'Staff Name', accessor: 'staff_name' as keyof any },
@@ -1964,8 +2094,8 @@ export function ReportsPage() {
                     ))}
                   </div>
                 ) : (
-                  <DataTable
-                    data={reportData.remittances || []}
+                  <DataTable<any>
+                    data={sortStaffByHierarchy<any>(reportData.remittances || [])}
                     columns={[
                       ...(remittanceType === 'tax' ? [{ header: 'PIT State', accessor: 'pit_remittance_state' as keyof any }] : []),
                       { header: 'Staff Number', accessor: 'staff_number' as keyof any },

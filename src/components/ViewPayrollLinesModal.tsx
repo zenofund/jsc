@@ -1,7 +1,7 @@
 import React from 'react';
 import { Modal } from './Modal';
 import { PayrollBatch, PayrollLine } from '../types/entities';
-import { User, Calculator, CalendarClock, Loader2, Download, ChevronLeft, ChevronRight, ArrowUp, ArrowDown, ChevronsLeft, ChevronsRight } from 'lucide-react';
+import { User, Calculator, CalendarClock, Loader2, Download, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from 'lucide-react';
 import { getProrationBadgeText } from '../lib/proration-calculator';
 import { formatCurrency } from '../utils/format';
 import { CompactAmount } from './CompactAmount';
@@ -10,6 +10,7 @@ import { getBankByName } from '../constants/banks';
 import { exportSpreadsheet } from '../utils/exportSpreadsheet';
 import { useToast } from './Toast';
 import { useSystemSettings } from '../contexts/SystemSettingsContext';
+import { sortStaffByHierarchy } from '../lib/staff-ordering';
 
 interface ViewPayrollLinesModalProps {
   isOpen: boolean;
@@ -24,8 +25,6 @@ interface ViewPayrollLinesModalProps {
   totalPages?: number;
   onPageChange?: (page: number) => void;
   onSearchChange?: (search: string) => void;
-  onSortChange?: (direction: 'asc' | 'desc') => void;
-  sortDirection?: 'asc' | 'desc';
 }
 
 export function ViewPayrollLinesModal({
@@ -41,8 +40,6 @@ export function ViewPayrollLinesModal({
   totalPages = 1,
   onPageChange,
   onSearchChange,
-  onSortChange,
-  sortDirection = 'desc',
 }: ViewPayrollLinesModalProps) {
   const { showToast } = useToast();
   const { loanManagementEnabled, cooperativeManagementEnabled } = useSystemSettings();
@@ -74,54 +71,9 @@ export function ViewPayrollLinesModal({
     return () => clearTimeout(timer);
   }, [isOpen, searchTerm]);
 
-  const getGradeKey = (gradeLevel: unknown) => {
-    const raw = String(gradeLevel ?? '').trim().toUpperCase();
-    const isNumeric = /^\d+$/.test(raw);
-    const digits = raw.match(/\d+/g)?.join('') ?? '';
-    const num = digits ? Number(digits) : null;
-    const prefix = raw.replace(/\d+/g, '').trim();
-    return { isNumeric, num: Number.isFinite(num as number) ? (num as number) : null, prefix, raw };
-  };
-
-  const compareLines = (a: PayrollLine, b: PayrollLine, direction: 'asc' | 'desc') => {
-    const dir = direction === 'asc' ? 1 : -1;
-    const aGrade = getGradeKey(a.grade_level);
-    const bGrade = getGradeKey(b.grade_level);
-
-    // Apply strict hierarchy for CAT4 -> CAT1 -> Others
-    const categoryPriority = (grade: string) => {
-      const g = grade.replace(/[\s-]+/g, '');
-      if (g === 'CAT4') return 0;
-      if (g === 'CAT1') return 1;
-      return 2;
-    };
-    
-    const aPriority = categoryPriority(aGrade.raw);
-    const bPriority = categoryPriority(bGrade.raw);
-
-    // Force CAT4 and CAT1 to top, regardless of direction. 
-    if (aPriority !== bPriority) return aPriority - bPriority;
-
-    // For numeric grades, sort highest to lowest by default ('desc' puts 17 above 3)
-    if (aGrade.num !== null && bGrade.num !== null && aGrade.num !== bGrade.num) {
-      return (aGrade.num - bGrade.num) * dir;
-    }
-
-    if (aGrade.prefix !== bGrade.prefix) return aGrade.prefix.localeCompare(bGrade.prefix) * dir;
-    if (aGrade.raw !== bGrade.raw) return aGrade.raw.localeCompare(bGrade.raw) * dir;
-
-    const aStep = Number(a.step ?? 0);
-    const bStep = Number(b.step ?? 0);
-    if (aStep !== bStep) return (aStep - bStep) * dir;
-
-    return String(a.staff_number ?? '').localeCompare(String(b.staff_number ?? ''));
-  };
-
   const displayLines = React.useMemo(() => {
-    const sorted = [...lines];
-    sorted.sort((a, b) => compareLines(a, b, sortDirection));
-    return sorted;
-  }, [lines, sortDirection]);
+    return sortStaffByHierarchy(lines);
+  }, [lines]);
 
   const csvCell = (value: unknown) => {
     const str = value === null || value === undefined ? '' : String(value);
@@ -366,9 +318,9 @@ export function ViewPayrollLinesModal({
     try {
       setExporting('csv');
       showToast('info', 'Preparing payroll lines Excel export...');
-      const response = await payrollAPI.getPayrollLines(batch.id, { limit: 100000, sort: sortDirection });
+      const response = await payrollAPI.getPayrollLines(batch.id, { limit: 100000 });
       const allLinesRaw = Array.isArray(response) ? response : (response.data || []);
-      const allLines = [...allLinesRaw].sort((a, b) => compareLines(a, b, sortDirection));
+      const allLines = sortStaffByHierarchy<PayrollLine>(allLinesRaw);
 
       if (allLines.length === 0) {
         showToast('warning', 'No payroll lines available to export');
@@ -424,12 +376,6 @@ export function ViewPayrollLinesModal({
   };
 
 
-
-  const toggleSort = () => {
-    if (onSortChange) {
-      onSortChange(sortDirection === 'desc' ? 'asc' : 'desc');
-    }
-  };
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={title} size={size}>
@@ -498,15 +444,8 @@ export function ViewPayrollLinesModal({
                     <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase">
                       Staff
                     </th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase cursor-pointer hover:bg-muted/80" onClick={toggleSort}>
-                      <div className="flex items-center gap-1">
-                        Grade/Step
-                        {sortDirection === 'desc' ? (
-                           <ArrowDown className="w-3 h-3" />
-                        ) : (
-                           <ArrowUp className="w-3 h-3" />
-                        )}
-                      </div>
+                    <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase">
+                      Grade/Step
                     </th>
                     <th className="px-4 py-3 text-right text-xs font-medium text-muted-foreground uppercase">
                       Basic Salary
