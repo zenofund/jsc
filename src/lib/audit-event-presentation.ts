@@ -1630,6 +1630,34 @@ const getVerifiedLegacyDefinition = (
   return null;
 };
 
+const isLegacySettingsUpdateWithoutBeforeSnapshot = (
+  log: AuditLogForPresentation,
+) => {
+  const match = String(log.description || '')
+    .trim()
+    .match(/^(PUT)\s+(\S+)/i);
+  if (
+    !match ||
+    String(log.action || '').toLowerCase() !== 'update' ||
+    String(log.entity || '').toLowerCase() !== 'settings' ||
+    !/(?:^|\/)api\/v\d+\/settings$/.test(
+      match[2].split('?')[0].replace(/\/+$/, ''),
+    )
+  ) {
+    return false;
+  }
+
+  const oldSnapshot = readObject(log.old_values);
+  const newSnapshot = readObject(log.new_values);
+  const hasBeforeSnapshot = Object.keys(oldSnapshot).some(
+    (key) => key !== 'created_at' && key !== 'updated_at',
+  );
+  const hasAfterSnapshot = Object.keys(newSnapshot).some(
+    (key) => key !== 'created_at' && key !== 'updated_at',
+  );
+  return !hasBeforeSnapshot && hasAfterSnapshot;
+};
+
 export const getAuditEventPresentation = (
   log: AuditLogForPresentation,
   timeLabel = '',
@@ -1662,6 +1690,20 @@ export const getAuditEventPresentation = (
       timeLabel,
       'verified_legacy',
     );
+  }
+
+  if (isLegacySettingsUpdateWithoutBeforeSnapshot(log)) {
+    return {
+      actionLabel: 'System settings update (legacy)',
+      recordLabel: 'System settings',
+      entityKind: 'record',
+      subjectLabel: '',
+      summary: `${getActor(log)} submitted a system settings update; exact changed fields were not recorded.`,
+      detail:
+        'Legacy entry — the settings route and after-snapshot were recorded, but no before-snapshot or event type was stored.',
+      certainty: 'legacy_uncertain',
+      changeKind: 'update',
+    };
   }
 
   return {

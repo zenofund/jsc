@@ -249,6 +249,31 @@ describe('getAuditEventPresentation', () => {
     });
   });
 
+  it('identifies an untyped settings update without inventing which settings changed', () => {
+    const presentation = getAuditEventPresentation({
+      action: 'update',
+      entity: 'settings',
+      entity_id: null,
+      description: 'PUT /api/v1/settings',
+      new_values: {
+        approval_workflow: [{ stage: 1, role: 'payroll_officer' }],
+        payday_day: 25,
+      },
+      user_name: 'Terry Mash',
+    });
+
+    expect(presentation).toMatchObject({
+      actionLabel: 'System settings update (legacy)',
+      recordLabel: 'System settings',
+      summary:
+        'Terry Mash submitted a system settings update; exact changed fields were not recorded.',
+      detail:
+        'Legacy entry — the settings route and after-snapshot were recorded, but no before-snapshot or event type was stored.',
+      certainty: 'legacy_uncertain',
+      changeKind: 'update',
+    });
+  });
+
   it('keeps recent legacy events uncertain when route or result evidence is incomplete', () => {
     const logs = [
       {
@@ -288,7 +313,7 @@ describe('getAuditEventPresentation', () => {
         entity_id: 'general_settings',
         description: 'PUT /api/v1/settings',
         new_values: {
-          approval_workflow: [{ stage: 1, role: 'payroll_officer' }],
+          updated_at: '2026-12-18T13:00:00.000Z',
         },
       },
       {

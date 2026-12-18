@@ -575,7 +575,12 @@ export function AuditLogPage() {
 
   const getTargetDisplayName = (log: AuditLog) => {
     const presentation = getAuditEventPresentation(log);
-    if (presentation.certainty === 'legacy_uncertain') return 'Unclassified audit entry';
+    if (
+      presentation.certainty === 'legacy_uncertain' &&
+      presentation.recordLabel === 'Unclassified audit entry'
+    ) {
+      return 'Unclassified audit entry';
+    }
     if (presentation.subjectLabel) {
       return `${presentation.subjectLabel} — ${presentation.recordLabel}`;
     }
