@@ -769,7 +769,7 @@ export class AuthService {
       }
 
       values.push(userId);
-      const query = `UPDATE users SET ${fields.join(', ')}, updated_at = NOW() WHERE id = $${paramIndex} RETURNING id, email, full_name, role, permissions, status, staff_id`;
+      const query = `UPDATE users SET ${fields.join(', ')}, updated_at = NOW() WHERE id = $${paramIndex} RETURNING id, email, full_name, role, permissions, department_id, status, staff_id`;
       const updatedResult = await client.query(query, values);
       const updatedUser = updatedResult.rows[0];
 
@@ -795,7 +795,8 @@ export class AuthService {
       entity: 'user',
       entityId: userId,
       description: 'Updated user details',
-      newValues: updateUserDto,
+      oldValues: existingUser,
+      newValues: result,
     });
 
     return result;

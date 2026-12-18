@@ -1,6 +1,22 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DatabaseService } from '@common/database/database.service';
+import { sanitizeAuditValues } from '@common/utils/audit-sanitization';
 import { CreateAuditDto, AuditAction } from './dto/audit.dto';
+
+const sanitizeStoredSnapshot = (value: any) => {
+  if (typeof value !== 'string') return sanitizeAuditValues(value);
+  try {
+    return sanitizeAuditValues(JSON.parse(value));
+  } catch {
+    return value;
+  }
+};
+
+const sanitizeAuditRecord = (record: any) => ({
+  ...record,
+  old_values: sanitizeStoredSnapshot(record.old_values),
+  new_values: sanitizeStoredSnapshot(record.new_values),
+});
 
 @Injectable()
 export class AuditService {
@@ -25,8 +41,8 @@ export class AuditService {
           dto.entity,
           dto.entityId || null,
           dto.description || null,
-          dto.oldValues ? JSON.stringify(dto.oldValues) : null,
-          dto.newValues ? JSON.stringify(dto.newValues) : null,
+          dto.oldValues ? JSON.stringify(sanitizeAuditValues(dto.oldValues)) : null,
+          dto.newValues ? JSON.stringify(sanitizeAuditValues(dto.newValues)) : null,
           dto.ipAddress || null,
         ],
       );
@@ -109,7 +125,7 @@ export class AuditService {
       ORDER BY at.created_at DESC
       LIMIT $${paramIndex} OFFSET $${paramIndex + 1}
     `;
-    const data = await this.databaseService.query(dataQuery, [...params, limit, offset]);
+    const data = (await this.databaseService.query(dataQuery, [...params, limit, offset])).map(sanitizeAuditRecord);
 
     return {
       data,
@@ -126,7 +142,7 @@ export class AuditService {
    * Get audit trail for a specific entity
    */
   async findByEntity(entity: string, entityId: string) {
-    return this.databaseService.query(
+    const data = await this.databaseService.query(
       `SELECT 
         at.*,
         u.email as user_email,
@@ -138,19 +154,21 @@ export class AuditService {
       ORDER BY at.created_at DESC`,
       [entity, entityId],
     );
+    return data.map(sanitizeAuditRecord);
   }
 
   /**
    * Get user activity
    */
   async getUserActivity(userId: string, limit: number = 100) {
-    return this.databaseService.query(
+    const data = await this.databaseService.query(
       `SELECT * FROM audit_trail 
       WHERE user_id = $1 
       ORDER BY created_at DESC 
       LIMIT $2`,
       [userId, limit],
     );
+    return data.map(sanitizeAuditRecord);
   }
 
   /**

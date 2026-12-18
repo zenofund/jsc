@@ -41,6 +41,7 @@ export function AuditLogPage() {
   const [showDetailsModal, setShowDetailsModal] = useState(false);
   const [resolvedEntity, setResolvedEntity] = useState<ResolvedEntityInfo | null>(null);
   const [resolvingEntity, setResolvingEntity] = useState(false);
+  const [entityResolutionFailed, setEntityResolutionFailed] = useState(false);
   const [dateRangeMode, setDateRangeMode] = useState<string>('recent');
   const [customStartDate, setCustomStartDate] = useState('');
   const [customEndDate, setCustomEndDate] = useState('');
@@ -314,6 +315,8 @@ export function AuditLogPage() {
     'total_contributions',
     'total_share_capital',
   ]);
+  const isSensitiveAuditField = (field: string) =>
+    /(password|token|secret|authorization|credential|private[_-]?key|api[_-]?key|otp|totp)/i.test(field);
 
   const getBusinessNote = (log: AuditLog, resolved?: ResolvedEntityInfo | null) => {
     const action = String(log.action || '').trim().toLowerCase();
@@ -510,6 +513,7 @@ export function AuditLogPage() {
       email: 'Email Address',
       phone: 'Phone Number',
       role: 'Role',
+      permissions: 'Access Permissions',
       user_id: 'User',
       staff_id: 'Staff Member',
       department_id: 'Department',
@@ -704,6 +708,13 @@ export function AuditLogPage() {
       return summarizeAdjustmentCollection(value);
     }
 
+    if (canonical === 'permissions' && Array.isArray(value)) {
+      const permissions = value.map((permission) => toDisplayCase(String(permission).replace(/\./g, ' ')));
+      const visiblePermissions = permissions.slice(0, 4).join(', ');
+      const remainder = permissions.length > 4 ? ` and ${permissions.length - 4} more` : '';
+      return permissions.length > 0 ? `${visiblePermissions}${remainder}` : 'None';
+    }
+
     if (typeof value === 'boolean') return value ? 'Yes' : 'No';
 
     if (typeof value === 'number') {
@@ -770,13 +781,13 @@ export function AuditLogPage() {
 
   const getTargetDisplayName = (log: AuditLog, resolved: any) => {
     const entity = inferEntityKind(log);
-    if (resolved?.label) {
-      return resolved.label;
-    }
-
     const snapshotLabel = getSnapshotLabel(log);
     if (snapshotLabel) {
       return snapshotLabel;
+    }
+
+    if (resolved?.label) {
+      return resolved.label;
     }
 
     if (entity) {
@@ -845,19 +856,21 @@ export function AuditLogPage() {
     const oldObj = getCanonicalObject(oldVal);
     const newObj = getCanonicalObject(newVal);
     const allKeys = Array.from(new Set([...Object.keys(oldObj), ...Object.keys(newObj)])).filter(
-      (k) => !hiddenChangeFields.has(k),
+      (k) => !hiddenChangeFields.has(k) && !isSensitiveAuditField(k),
     );
     return allKeys
       .map((k) => {
         const before = (oldObj as any)[k];
         const after = (newObj as any)[k];
-        if (areEquivalentValues(k, before, after)) return null;
-        if (isBlankValue(before) && isBlankValue(after)) return null;
+        const beforeRecorded = Object.prototype.hasOwnProperty.call(oldObj, k);
+        const afterRecorded = Object.prototype.hasOwnProperty.call(newObj, k);
+        if (beforeRecorded && afterRecorded && areEquivalentValues(k, before, after)) return null;
+        if (beforeRecorded && afterRecorded && isBlankValue(before) && isBlankValue(after)) return null;
         return {
           field: k,
           label: getFieldLabel(k),
-          before: formatFriendlyValue(k, before, resolved),
-          after: formatFriendlyValue(k, after, resolved),
+          before: beforeRecorded ? formatFriendlyValue(k, before, resolved) : 'Not recorded',
+          after: afterRecorded ? formatFriendlyValue(k, after, resolved) : 'Not recorded',
         };
       })
       .filter(Boolean) as Array<{
@@ -867,18 +880,51 @@ export function AuditLogPage() {
         after: string;
       }>;
   };
-  
-  const formatChanges = (oldVal?: any, newVal?: any, resolved?: ResolvedEntityInfo | null) => {
-    const rows = getChangeRows(oldVal, newVal, resolved).slice(0, 4);
-    if (rows.length === 0) {
-      return 'No changes';
+
+  const getEventChangeRows = (log: AuditLog, resolved?: ResolvedEntityInfo | null) => {
+    const oldValues = getCanonicalObject(log.old_values);
+    const newValues = getCanonicalObject(log.new_values);
+    if (
+      ['create', 'delete'].includes(String(log.action || '').toLowerCase()) ||
+      Object.keys(oldValues).length === 0 ||
+      Object.keys(newValues).length === 0
+    ) {
+      return [];
     }
-    return rows.map((row) => `${row.label}: ${row.before} -> ${row.after}`).join('; ');
+    return getChangeRows(oldValues, newValues, resolved);
+  };
+
+  const getCreatedDetailRows = (log: AuditLog) => {
+    if (String(log.action || '').toLowerCase() !== 'create') return [];
+    return Object.entries(getCanonicalObject(log.new_values))
+      .filter(([field]) => !hiddenChangeFields.has(field) && !isSensitiveAuditField(field))
+      .map(([field, value]) => ({
+        field,
+        label: getFieldLabel(field),
+        value: formatFriendlyValue(field, value),
+      }));
   };
 
   const getActivityPreview = (log: AuditLog) => {
-    const summary = formatChanges(log.old_values, log.new_values);
-    if (summary !== 'No changes') return summary;
+    const action = String(log.action || '').toLowerCase();
+    if (action === 'create') {
+      const fields = getCreatedDetailRows(log).map((row) => row.label);
+      const preview = fields.slice(0, 4).join(', ');
+      const remainder = fields.length > 4 ? ` and ${fields.length - 4} more` : '';
+      return fields.length ? `Created with: ${preview}${remainder}` : getBusinessNote(log, null);
+    }
+
+    const rows = getEventChangeRows(log);
+    if (rows.length > 0) {
+      const fields = rows.slice(0, 4).map((row) => row.label);
+      const remainder = rows.length > 4 ? ` and ${rows.length - 4} more` : '';
+      return `Changed: ${fields.join(', ')}${remainder}`;
+    }
+
+    if (action === 'update' && Object.keys(getCanonicalObject(log.new_values)).length > 0) {
+      return 'Updated; previous values were not recorded.';
+    }
+
     return getBusinessNote(log, null);
   };
 
@@ -926,17 +972,18 @@ export function AuditLogPage() {
       const result = await userAPI.getAllUsers();
       const users = Array.isArray(result) ? result : result?.data || result?.items || [];
       const user = users.find((item: any) => String(item?.id || '') === entityId);
-      if (!user) return null;
-      const label = String(user.full_name || user.name || user.email || `User ${truncateId(entityId)}`).trim();
+      const source = user || snapshot;
+      if (Object.keys(source).length === 0) return null;
+      const label = String(source.full_name || source.name || source.email || `User ${truncateId(entityId)}`).trim();
       return {
         kind: 'user',
         label,
-        data: user,
+        data: source,
         details: [
           { label: 'User', value: label },
-          { label: 'Email Address', value: String(user?.email || '-') },
-          { label: 'Role', value: formatRole(user?.role) },
-          { label: 'Status', value: toDisplayCase(user?.status) || '-' },
+          { label: 'Email Address', value: String(source?.email || '-') },
+          { label: 'Role', value: formatRole(source?.role) },
+          { label: 'Status', value: toDisplayCase(source?.status) || '-' },
         ],
       };
     }
@@ -1196,6 +1243,7 @@ export function AuditLogPage() {
       if (!showDetailsModal || !selectedLog) return;
       const entityId = String(selectedLog.entity_id || '').trim();
       setResolvedEntity(null);
+      setEntityResolutionFailed(false);
       if (!entityId) return;
 
       setResolvingEntity(true);
@@ -1204,6 +1252,7 @@ export function AuditLogPage() {
         setResolvedEntity(resolved);
       } catch {
         setResolvedEntity(null);
+        setEntityResolutionFailed(true);
       } finally {
         setResolvingEntity(false);
       }
@@ -1309,7 +1358,7 @@ export function AuditLogPage() {
       accessor: (log: AuditLog) => (
         <div className="min-w-[180px]">
           <div className="font-medium text-foreground">{getTargetDisplayName(log, null)}</div>
-          <div className="text-xs text-muted-foreground">{formatEntity(log.entity)}</div>
+          <div className="text-xs text-muted-foreground">{getRecordTypeLabel(log)}</div>
         </div>
       )
     },
@@ -1317,10 +1366,10 @@ export function AuditLogPage() {
       header: 'User', 
       accessor: (log: AuditLog) => {
         const roleLabel = formatRole(log.user_role);
-        const nameOrEmail = log.user_name || log.user_email || log.user_id;
+        const nameOrEmail = log.user_name || log.user_email || 'Unknown user';
         if (!roleLabel || roleLabel === '-') return nameOrEmail;
         const same = String(nameOrEmail || '').trim().toLowerCase() === roleLabel.trim().toLowerCase();
-        const inner = same ? (log.user_email || log.user_id) : nameOrEmail;
+        const inner = same ? (log.user_email || 'Unknown user') : nameOrEmail;
         return `${roleLabel} (${inner})`;
       } 
     },
@@ -1461,22 +1510,17 @@ export function AuditLogPage() {
                   <span className="text-foreground font-medium">{getActionLabel(selectedLog)}</span>
                 </div>
                 <div className="flex justify-between gap-3">
-                  <span className="text-muted-foreground">Record Type</span>
-                  <span className="text-foreground font-medium">{getRecordTypeLabel(selectedLog)}</span>
-                </div>
-                <div className="flex justify-between gap-3">
                   <span className="text-muted-foreground">Affected Record</span>
                   <span className="text-foreground font-medium">{getTargetDisplayName(selectedLog, resolvedEntity)}</span>
-                </div>
-                <div className="flex justify-between gap-3 md:col-span-2">
-                  <span className="text-muted-foreground">What Happened</span>
-                  <span className="text-foreground font-medium">{getBusinessNote(selectedLog, resolvedEntity)}</span>
                 </div>
               </div>
             </div>
 
             <div className="rounded-lg border border-border bg-muted/10 p-4">
-              <div className="text-sm font-semibold text-foreground mb-3">Target</div>
+              <div className="text-sm font-semibold text-foreground mb-1">Linked Record Context</div>
+              <div className="text-xs text-muted-foreground mb-3">
+                Linked details may reflect the record’s current state. The change information below comes from this audit event.
+              </div>
               {resolvingEntity ? (
                 <div className="text-sm text-muted-foreground">Loading entity details…</div>
               ) : resolvedEntity ? (
@@ -1488,43 +1532,55 @@ export function AuditLogPage() {
                     </div>
                   ))}
                 </div>
+              ) : entityResolutionFailed ? (
+                <div className="text-sm text-muted-foreground">
+                  Linked record details could not be loaded. The audit event is still shown below.
+                </div>
               ) : (
                 <div className="text-sm text-muted-foreground">
-                  No linked record details were available, but the event summary still shows the main action in plain terms.
+                  No additional linked record details are available for this event.
                 </div>
               )}
             </div>
 
             <div className="space-y-3">
-              <div className="text-sm font-semibold text-foreground">Change Summary</div>
-              <div className="text-sm text-muted-foreground">
-                {formatChanges(selectedLog.old_values, selectedLog.new_values, resolvedEntity) === 'No changes'
-                  ? 'No before/after snapshot was captured for this event.'
-                  : formatChanges(selectedLog.old_values, selectedLog.new_values, resolvedEntity)}
+              <div className="text-sm font-semibold text-foreground">
+                {String(selectedLog.action || '').toLowerCase() === 'create' ? 'Details Recorded' : 'Changes'}
               </div>
-            </div>
-
-            <div className="space-y-3">
-              <div className="text-sm font-semibold text-foreground">Field-Level Changes</div>
-              {getChangeRows(selectedLog.old_values, selectedLog.new_values, resolvedEntity).length === 0 ? (
-                <div className="text-sm text-muted-foreground">No before/after snapshot was captured for this event.</div>
+              {String(selectedLog.action || '').toLowerCase() === 'create' && getCreatedDetailRows(selectedLog).length > 0 ? (
+                <div className="rounded-lg border border-border divide-y divide-border">
+                  {getCreatedDetailRows(selectedLog).map((row) => (
+                    <div key={row.field} className="flex flex-col sm:flex-row sm:justify-between gap-1 px-4 py-3 text-sm">
+                      <span className="text-muted-foreground">{row.label}</span>
+                      <span className="text-foreground font-medium sm:text-right">{row.value}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : getEventChangeRows(selectedLog, resolvedEntity).length === 0 ? (
+                <div className="text-sm text-muted-foreground">
+                  {String(selectedLog.action || '').toLowerCase() === 'update' &&
+                  Object.keys(getCanonicalObject(selectedLog.new_values)).length > 0 &&
+                  Object.keys(getCanonicalObject(selectedLog.old_values)).length === 0
+                    ? 'Updated values were recorded, but the previous values were not. This event cannot confirm exactly what changed.'
+                    : 'No before-and-after values were recorded for this event.'}
+                </div>
               ) : (
                 <div className="rounded-lg border border-border overflow-hidden">
                   <div className="overflow-x-auto">
-                    <table className="w-full min-w-[720px]">
+                    <table className="w-full min-w-[540px]">
                       <thead className="bg-muted/50 border-b border-border">
                         <tr>
-                          <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">Field</th>
-                          <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">Before</th>
-                          <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground uppercase tracking-wider">After</th>
+                          <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground">What changed</th>
+                          <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground">Before</th>
+                          <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground">After</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border">
-                        {getChangeRows(selectedLog.old_values, selectedLog.new_values, resolvedEntity).map((row) => (
+                        {getEventChangeRows(selectedLog, resolvedEntity).map((row) => (
                           <tr key={row.field} className="hover:bg-accent/50">
-                            <td className="px-4 py-3 text-xs sm:text-sm text-foreground font-medium">{row.label}</td>
-                            <td className="px-4 py-3 text-xs sm:text-sm text-muted-foreground">{row.before}</td>
-                            <td className="px-4 py-3 text-xs sm:text-sm text-foreground">{row.after}</td>
+                            <td className="px-4 py-3 text-sm text-foreground font-medium">{row.label}</td>
+                            <td className="px-4 py-3 text-sm text-muted-foreground">{row.before}</td>
+                            <td className="px-4 py-3 text-sm text-foreground">{row.after}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1534,8 +1590,8 @@ export function AuditLogPage() {
               )}
             </div>
 
-            <div className="rounded-lg border border-border bg-muted/10 p-4">
-              <div className="text-sm font-semibold text-foreground mb-3">Technical Reference</div>
+            <details className="rounded-lg border border-border bg-muted/10 p-4">
+              <summary className="cursor-pointer text-sm font-semibold text-foreground">Technical Details</summary>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
                 <div className="flex justify-between gap-3">
                   <span className="text-muted-foreground">Event ID</span>
@@ -1562,7 +1618,7 @@ export function AuditLogPage() {
                   <span className="text-foreground font-medium break-all">{getRawSystemNote(selectedLog)}</span>
                 </div>
               </div>
-            </div>
+            </details>
           </div>
         )}
       </Modal>

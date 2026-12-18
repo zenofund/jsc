@@ -11,6 +11,7 @@ describe('AuthService Super Admin permission boundaries', () => {
     query: jest.Mock;
     transaction: jest.Mock;
   };
+  let auditService: { log: jest.Mock };
 
   beforeEach(() => {
     databaseService = {
@@ -18,10 +19,11 @@ describe('AuthService Super Admin permission boundaries', () => {
       query: jest.fn(),
       transaction: jest.fn(),
     };
+    auditService = { log: jest.fn() };
     authService = new AuthService(
       databaseService as unknown as DatabaseService,
       {} as JwtService,
-      {} as AuditService,
+      auditService as unknown as AuditService,
     );
   });
 
@@ -96,5 +98,34 @@ describe('AuthService Super Admin permission boundaries', () => {
     ).rejects.toThrow(ForbiddenException);
 
     expect(databaseService.transaction).not.toHaveBeenCalled();
+  });
+
+  it('records before and after values for user updates', async () => {
+    const previousUser = {
+      id: 'user-id',
+      email: 'old@example.test',
+      full_name: 'Old Name',
+      role: 'payroll_loader',
+      permissions: [],
+      department_id: null,
+      staff_id: null,
+      status: 'active',
+    };
+    const updatedUser = { ...previousUser, role: 'payroll_officer' };
+    databaseService.queryOne.mockResolvedValue(previousUser);
+    databaseService.transaction.mockImplementation(async (callback: any) =>
+      callback({
+        query: jest.fn().mockResolvedValue({ rows: [updatedUser] }),
+      }),
+    );
+
+    await authService.updateUser('user-id', { role: 'payroll_officer' }, 'admin-id');
+
+    expect(auditService.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        oldValues: previousUser,
+        newValues: updatedUser,
+      }),
+    );
   });
 });

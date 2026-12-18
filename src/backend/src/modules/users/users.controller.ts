@@ -3,11 +3,13 @@ import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse } from '@nestjs/swagg
 import { AuthService } from '../auth/auth.service';
 import { RolesGuard } from '@common/guards/roles.guard';
 import { Roles } from '@common/decorators/roles.decorator';
+import { SkipAudit } from '../../common/decorators/skip-audit.decorator';
 
 @ApiTags('Users')
 @ApiBearerAuth()
 @Controller('users')
 @UseGuards(RolesGuard)
+@SkipAudit()
 export class UsersController {
   constructor(private readonly authService: AuthService) {}
 

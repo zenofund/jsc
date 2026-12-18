@@ -81,7 +81,7 @@ export class AuditInterceptor implements NestInterceptor {
           action,
           entity: entity || 'unknown',
           entityId: entityId || undefined,
-          description: `${method} ${url}`,
+          description: `${method} ${url.split('?')[0]}`,
           oldValues,
           newValues,
           ipAddress: ipAddress || undefined,
