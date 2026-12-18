@@ -164,6 +164,91 @@ describe('getAuditEventPresentation', () => {
     });
   });
 
+  it('recognizes a legacy approver configuration update only when the recorded workflow changed', () => {
+    const presentation = getAuditEventPresentation({
+      action: 'update',
+      entity: 'settings',
+      entity_id: 'general_settings',
+      description: 'PUT /api/v1/settings',
+      old_values: {
+        approval_workflow: [{ stage: 1, role: 'payroll_officer' }],
+        payday_day: 25,
+        tax_zones: [],
+        created_at: '2026-01-01T00:00:00.000Z',
+        updated_at: '2026-12-17T10:00:00.000Z',
+      },
+      new_values: {
+        approval_workflow: [
+          { stage: 1, role: 'payroll_officer' },
+          { stage: 2, role: 'checking' },
+        ],
+        payday_day: 25,
+        tax_zones: [],
+      },
+      user_name: 'Terry Mash',
+    });
+
+    expect(presentation).toMatchObject({
+      actionLabel: 'Approver configuration updated (legacy)',
+      recordLabel: 'Approver configuration',
+      summary: 'Terry Mash updated the approval workflow.',
+      certainty: 'verified_legacy',
+    });
+  });
+
+  it('labels a legacy mixed settings change generically instead of calling it an approver-only change', () => {
+    const presentation = getAuditEventPresentation({
+      action: 'update',
+      entity: 'settings',
+      entity_id: 'general_settings',
+      description: 'PUT /api/v1/settings',
+      old_values: {
+        approval_workflow: [{ stage: 1, role: 'payroll_officer' }],
+        payday_day: 25,
+      },
+      new_values: {
+        approval_workflow: [
+          { stage: 1, role: 'payroll_officer' },
+          { stage: 2, role: 'checking' },
+        ],
+        payday_day: 26,
+      },
+    });
+
+    expect(presentation).toMatchObject({
+      actionLabel: 'System settings changed (legacy)',
+      recordLabel: 'System settings',
+      certainty: 'verified_legacy',
+    });
+  });
+
+  it('recognizes a legacy tax configuration update only from its exact manual audit record', () => {
+    const presentation = getAuditEventPresentation({
+      action: 'update',
+      entity: 'system_settings',
+      entity_id: 'tax_configuration',
+      description: 'Updated tax configuration',
+      old_values: {
+        include_staff_adjustments_in_pension_base: false,
+        include_staff_adjustments_in_nhia_base: false,
+        include_staff_adjustments_in_nhf_base: false,
+      },
+      new_values: {
+        include_staff_adjustments_in_pension_base: true,
+        include_staff_adjustments_in_nhia_base: false,
+        include_staff_adjustments_in_nhf_base: false,
+      },
+      user_name: 'Terry Mash',
+    });
+
+    expect(presentation).toMatchObject({
+      actionLabel: 'Tax settings changed (legacy)',
+      recordLabel: 'Tax settings',
+      summary: 'Terry Mash changed tax settings.',
+      certainty: 'verified_legacy',
+    });
+  });
+
   it('keeps recent legacy events uncertain when route or result evidence is incomplete', () => {
     const logs = [
       {
@@ -196,6 +281,54 @@ describe('getAuditEventPresentation', () => {
         entity_id: 'user-204',
         user_id: 'another-user',
         description: 'User logged in',
+      },
+      {
+        action: 'update',
+        entity: 'settings',
+        entity_id: 'general_settings',
+        description: 'PUT /api/v1/settings',
+        new_values: {
+          approval_workflow: [{ stage: 1, role: 'payroll_officer' }],
+        },
+      },
+      {
+        action: 'update',
+        entity: 'settings',
+        entity_id: 'general_settings',
+        description: 'PUT /api/v1/settings',
+        old_values: {
+          approval_workflow: [{ stage: 1, role: 'payroll_officer' }],
+        },
+        new_values: {
+          approval_workflow: [{ stage: 1, role: 'payroll_officer' }],
+        },
+      },
+      {
+        action: 'update',
+        entity: 'settings',
+        entity_id: 'general_settings',
+        description: 'PUT /api/v1/payroll/settings',
+        old_values: {
+          approval_workflow: [{ stage: 1, role: 'payroll_officer' }],
+        },
+        new_values: {
+          approval_workflow: [
+            { stage: 1, role: 'payroll_officer' },
+            { stage: 2, role: 'checking' },
+          ],
+        },
+      },
+      {
+        action: 'update',
+        entity: 'system_settings',
+        entity_id: 'tax_configuration',
+        description: 'Updated tax configuration',
+        old_values: {
+          include_staff_adjustments_in_pension_base: false,
+        },
+        new_values: {
+          include_staff_adjustments_in_pension_base: false,
+        },
       },
     ];
 

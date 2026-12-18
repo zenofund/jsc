@@ -159,6 +159,7 @@ export enum AuditEventType {
   WORKFLOW_REQUEST_RETURNED = 'workflow_request_returned',
   WORKFLOW_REQUEST_APPROVED = 'workflow_request_approved',
   WORKFLOW_REQUEST_REJECTED = 'workflow_request_rejected',
+  APPROVAL_WORKFLOW_UPDATED = 'approval_workflow_updated',
   SYSTEM_SETTINGS_UPDATED = 'system_settings_updated',
   TAX_CONFIGURATION_UPDATED = 'tax_configuration_updated',
 }

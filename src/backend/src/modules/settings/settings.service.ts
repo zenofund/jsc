@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { isDeepStrictEqual } from 'node:util';
 import { DatabaseService } from '@common/database/database.service';
 import { AuditService } from '../audit/audit.service';
 import { AuditAction, AuditEventType } from '../audit/dto/audit.dto';
@@ -190,16 +191,31 @@ export class SettingsService {
       [value],
     );
 
-    // Audit Log
+    const changedKeys = Object.keys(value).filter(
+      (key) => !isDeepStrictEqual(existingSettings[key], value[key]),
+    );
+    const isApprovalWorkflowOnlyChange =
+      changedKeys.length === 1 && changedKeys[0] === 'approval_workflow';
+    const oldValues = Object.fromEntries(
+      changedKeys.map((key) => [key, existingSettings[key]]),
+    );
+    const newValues = Object.fromEntries(
+      changedKeys.map((key) => [key, value[key]]),
+    );
+
     await this.auditService.log({
       userId,
       action: AuditAction.UPDATE,
       entity: 'system_settings',
       entityId: 'general_settings',
-      description: 'Updated system settings',
-      eventType: AuditEventType.SYSTEM_SETTINGS_UPDATED,
-      oldValues: oldSettings,
-      newValues: value,
+      description: isApprovalWorkflowOnlyChange
+        ? 'Updated approval workflow'
+        : 'Updated system settings',
+      eventType: isApprovalWorkflowOnlyChange
+        ? AuditEventType.APPROVAL_WORKFLOW_UPDATED
+        : AuditEventType.SYSTEM_SETTINGS_UPDATED,
+      oldValues,
+      newValues,
     });
 
     return this.getSettings();

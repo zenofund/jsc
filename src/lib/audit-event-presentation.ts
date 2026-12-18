@@ -816,6 +816,13 @@ const eventDefinitions: Record<string, AuditEventDefinition> = {
     verb: 'changed system settings',
     changeKind: 'update',
   },
+  approval_workflow_updated: {
+    label: 'Approver configuration updated',
+    recordLabel: 'Approver configuration',
+    entityKind: 'record',
+    verb: 'updated the approval workflow',
+    changeKind: 'update',
+  },
   tax_configuration_updated: {
     label: 'Tax settings changed',
     recordLabel: 'Tax settings',
@@ -1375,6 +1382,34 @@ const getVerifiedLegacyDefinition = (
   log: AuditLogForPresentation,
 ): AuditEventDefinition | null => {
   const description = String(log.description || '').trim();
+  const oldSnapshot = readObject(log.old_values);
+  const newSnapshot = readObject(log.new_values);
+  const normalizeSnapshotValue = (value: any): any => {
+    if (Array.isArray(value)) return value.map(normalizeSnapshotValue);
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(
+        Object.keys(value)
+          .sort()
+          .map((key) => [key, normalizeSnapshotValue(value[key])]),
+      );
+    }
+    return value;
+  };
+  const snapshotsEqual = (left: unknown, right: unknown) =>
+    JSON.stringify(normalizeSnapshotValue(left)) ===
+    JSON.stringify(normalizeSnapshotValue(right));
+  const getChangedKeys = (
+    before: Record<string, any>,
+    after: Record<string, any>,
+    ignoredKeys: string[] = [],
+  ) =>
+    [
+      ...new Set([...Object.keys(before), ...Object.keys(after)]),
+    ].filter(
+      (key) =>
+        !ignoredKeys.includes(key) && !snapshotsEqual(before[key], after[key]),
+    );
+
   if (
     String(log.action || '').toLowerCase() === 'login' &&
     String(log.entity || '').toLowerCase() === 'user' &&
@@ -1385,6 +1420,30 @@ const getVerifiedLegacyDefinition = (
     return eventDefinitions.user_logged_in;
   }
 
+  const changedTaxConfigKeys = getChangedKeys(oldSnapshot, newSnapshot);
+  const taxConfigKeys = [
+    'include_staff_adjustments_in_pension_base',
+    'include_staff_adjustments_in_nhia_base',
+    'include_staff_adjustments_in_nhf_base',
+    'tax_brackets',
+  ];
+  const hasTaxConfigData = (values: Record<string, any>) =>
+    taxConfigKeys.some((key) => values[key] !== undefined);
+  if (
+    String(log.action || '').toLowerCase() === 'update' &&
+    String(log.entity || '').toLowerCase() === 'system_settings' &&
+    log.entity_id === 'tax_configuration' &&
+    description === 'Updated tax configuration' &&
+    Object.keys(oldSnapshot).length > 0 &&
+    Object.keys(newSnapshot).length > 0 &&
+    hasTaxConfigData(oldSnapshot) &&
+    hasTaxConfigData(newSnapshot) &&
+    changedTaxConfigKeys.length > 0 &&
+    changedTaxConfigKeys.every((key) => taxConfigKeys.includes(key))
+  ) {
+    return eventDefinitions.tax_configuration_updated;
+  }
+
   const match = description
     .match(/^(POST|PATCH|PUT)\s+(\S+)/i);
   if (!match) return null;
@@ -1392,11 +1451,9 @@ const getVerifiedLegacyDefinition = (
   const method = match[1].toUpperCase();
   const pathname = match[2].split('?')[0].replace(/\/+$/, '');
   const snapshot = {
-    ...readObject(log.old_values),
-    ...readObject(log.new_values),
+    ...oldSnapshot,
+    ...newSnapshot,
   };
-  const oldSnapshot = readObject(log.old_values);
-  const newSnapshot = readObject(log.new_values);
   const hasLoanApplicationData = (values: Record<string, any>) => [
     'application_number',
     'reference_number',
@@ -1447,6 +1504,8 @@ const getVerifiedLegacyDefinition = (
   const payrollLinesGenerationRoute = pathname.match(
     /\/payroll\/batches\/([^/]+)\/generate-lines$/,
   );
+  const settingsUpdateRoute =
+    method === 'PUT' && /(?:^|\/)api\/v\d+\/settings$/.test(pathname);
   const staffDeductionCreationRoute =
     method === 'POST' && /\/deductions\/staff$/.test(pathname);
   const isCooperativeMembershipRoute =
@@ -1454,6 +1513,40 @@ const getVerifiedLegacyDefinition = (
   const cooperativeMembershipUpdateRoute = pathname.match(
     /\/cooperatives\/members\/([^/]+)$/,
   );
+  const changedSettingsKeys = getChangedKeys(
+    oldSnapshot,
+    newSnapshot,
+    ['created_at', 'updated_at'],
+  );
+  const hasSettingsBeforeAndAfter =
+    Object.keys(oldSnapshot).some(
+      (key) => key !== 'created_at' && key !== 'updated_at',
+    ) &&
+    Object.keys(newSnapshot).some(
+      (key) => key !== 'created_at' && key !== 'updated_at',
+    );
+
+  if (
+    settingsUpdateRoute &&
+    String(log.action || '').toLowerCase() === 'update' &&
+    String(log.entity || '').toLowerCase() === 'settings' &&
+    Array.isArray(oldSnapshot.approval_workflow) &&
+    Array.isArray(newSnapshot.approval_workflow) &&
+    changedSettingsKeys.length === 1 &&
+    changedSettingsKeys[0] === 'approval_workflow'
+  ) {
+    return eventDefinitions.approval_workflow_updated;
+  }
+
+  if (
+    settingsUpdateRoute &&
+    String(log.action || '').toLowerCase() === 'update' &&
+    String(log.entity || '').toLowerCase() === 'settings' &&
+    hasSettingsBeforeAndAfter &&
+    changedSettingsKeys.length > 0
+  ) {
+    return eventDefinitions.system_settings_updated;
+  }
 
   if (
     staffDeductionCreationRoute &&
