@@ -15,6 +15,8 @@ import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { DeductionsService } from './deductions.service';
 import { RolesGuard } from '@common/guards/roles.guard';
 import { Permissions } from '@common/decorators/permissions.decorator';
+import { AuditEvent } from '@common/decorators/audit-event.decorator';
+import { AuditAction, AuditEventType } from '@modules/audit/dto/audit.dto';
 
 @ApiTags('Deductions')
 @ApiBearerAuth()
@@ -26,6 +28,11 @@ export class DeductionsController {
   // ==================== GLOBAL DEDUCTIONS ====================
 
   @Post('global')
+  @AuditEvent({
+    type: AuditEventType.GLOBAL_DEDUCTION_CREATED,
+    action: AuditAction.CREATE,
+    entity: 'global_deduction',
+  })
   @Permissions('staff.deduction.catalog.create')
   @ApiOperation({ summary: 'Create global deduction' })
   createGlobalDeduction(@Body() dto: any, @Request() req) {
@@ -40,6 +47,11 @@ export class DeductionsController {
   }
 
   @Patch('global/:id')
+  @AuditEvent({
+    type: AuditEventType.GLOBAL_DEDUCTION_UPDATED,
+    action: AuditAction.UPDATE,
+    entity: 'global_deduction',
+  })
   @Permissions('staff.deduction.catalog.update')
   @ApiOperation({ summary: 'Update global deduction' })
   updateGlobalDeduction(@Param('id') id: string, @Body() dto: any, @Request() req) {
@@ -47,6 +59,11 @@ export class DeductionsController {
   }
 
   @Delete('global/:id')
+  @AuditEvent({
+    type: AuditEventType.GLOBAL_DEDUCTION_DELETED,
+    action: AuditAction.DELETE,
+    entity: 'global_deduction',
+  })
   @Permissions('staff.deduction.catalog.delete')
   @ApiOperation({ summary: 'Delete global deduction' })
   removeGlobalDeduction(@Param('id') id: string, @Request() req) {
@@ -56,6 +73,11 @@ export class DeductionsController {
   // ==================== STAFF-SPECIFIC DEDUCTIONS ====================
 
   @Post('staff')
+  @AuditEvent({
+    type: AuditEventType.STAFF_DEDUCTION_CREATED,
+    action: AuditAction.CREATE,
+    entity: 'staff_deduction',
+  })
   @Permissions('staff.deduction.create')
   @ApiOperation({ summary: 'Create staff-specific deduction' })
   createStaffDeduction(@Body() dto: any, @Request() req) {
@@ -77,6 +99,11 @@ export class DeductionsController {
   }
 
   @Patch('staff/bulk-status')
+  @AuditEvent({
+    type: AuditEventType.STAFF_DEDUCTIONS_STATUS_UPDATED,
+    action: AuditAction.UPDATE,
+    entity: 'staff_deduction',
+  })
   @Permissions('staff.deduction.status.update')
   @ApiOperation({ summary: 'Bulk update status of staff deductions' })
   bulkUpdateStaffDeductionStatus(@Body() body: { ids: string[], status: string }, @Request() req) {
@@ -84,6 +111,11 @@ export class DeductionsController {
   }
 
   @Patch('staff/:id')
+  @AuditEvent({
+    type: AuditEventType.STAFF_DEDUCTION_UPDATED,
+    action: AuditAction.UPDATE,
+    entity: 'staff_deduction',
+  })
   @Permissions('staff.deduction.update')
   @ApiOperation({ summary: 'Update staff-specific deduction' })
   updateStaffDeduction(@Param('id') id: string, @Body() dto: any, @Request() req) {
@@ -97,6 +129,11 @@ export class DeductionsController {
   }
 
   @Delete('staff/:id')
+  @AuditEvent({
+    type: AuditEventType.STAFF_DEDUCTION_DELETED,
+    action: AuditAction.DELETE,
+    entity: 'staff_deduction',
+  })
   @Permissions('staff.deduction.delete')
   @ApiOperation({ summary: 'Delete staff-specific deduction' })
   removeStaffDeduction(@Param('id') id: string, @Request() req) {

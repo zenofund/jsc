@@ -14,6 +14,8 @@ import {
   ScheduleReportDto,
   ShareReportDto,
 } from './dto/report.dto';
+import { AuditEvent } from '@common/decorators/audit-event.decorator';
+import { AuditAction, AuditEventType } from '@modules/audit/dto/audit.dto';
 
 @ApiTags('Custom Reports')
 @ApiBearerAuth()
@@ -123,6 +125,11 @@ export class ReportsController {
   // ==================== REPORT TEMPLATES ====================
 
   @Post('templates')
+  @AuditEvent({
+    type: AuditEventType.REPORT_TEMPLATE_CREATED,
+    action: AuditAction.CREATE,
+    entity: 'report_template',
+  })
   @ApiOperation({ summary: 'Create a new report template' })
   createTemplate(@Body() dto: CreateReportTemplateDto, @Request() req) {
     return this.reportsService.createTemplate(dto, req.user.userId);
@@ -151,6 +158,11 @@ export class ReportsController {
   }
 
   @Put('templates/:id')
+  @AuditEvent({
+    type: AuditEventType.REPORT_TEMPLATE_UPDATED,
+    action: AuditAction.UPDATE,
+    entity: 'report_template',
+  })
   @ApiOperation({ summary: 'Update report template' })
   updateTemplate(
     @Param('id') id: string,
@@ -161,6 +173,11 @@ export class ReportsController {
   }
 
   @Delete('templates/:id')
+  @AuditEvent({
+    type: AuditEventType.REPORT_TEMPLATE_DELETED,
+    action: AuditAction.DELETE,
+    entity: 'report_template',
+  })
   @ApiOperation({ summary: 'Delete report template' })
   deleteTemplate(@Param('id') id: string, @Request() req) {
     return this.reportsService.deleteTemplate(id, req.user.userId);
@@ -169,12 +186,24 @@ export class ReportsController {
   // ==================== REPORT EXECUTION ====================
 
   @Post('execute')
+  @AuditEvent({
+    type: AuditEventType.REPORT_EXECUTED,
+    action: AuditAction.PROCESS,
+    entity: 'report_execution',
+    captureSnapshots: false,
+  })
   @ApiOperation({ summary: 'Execute a report and get live data' })
   executeReport(@Body() dto: ExecuteReportDto, @Request() req) {
     return this.reportsService.executeReport(dto, req.user.userId);
   }
 
   @Post('preview')
+  @AuditEvent({
+    type: AuditEventType.REPORT_PREVIEWED,
+    action: AuditAction.PROCESS,
+    entity: 'report_preview',
+    captureSnapshots: false,
+  })
   @ApiOperation({ summary: 'Preview report data without saving a template' })
   previewReport(@Body() dto: PreviewReportDto, @Request() req) {
     return this.reportsService.previewReport(dto, req.user.userId);
@@ -234,6 +263,12 @@ export class ReportsController {
   // ==================== REPORT SCHEDULES ====================
 
   @Post('schedules')
+  @AuditEvent({
+    type: AuditEventType.REPORT_SCHEDULE_CREATED,
+    action: AuditAction.CREATE,
+    entity: 'report_schedule',
+    captureSnapshots: false,
+  })
   @ApiOperation({ summary: 'Schedule a report for automatic execution' })
   scheduleReport(@Body() dto: ScheduleReportDto, @Request() req) {
     return this.reportsService.scheduleReport(dto, req.user.userId);
@@ -248,6 +283,12 @@ export class ReportsController {
   // ==================== REPORT SHARING ====================
 
   @Post('share')
+  @AuditEvent({
+    type: AuditEventType.REPORT_SHARED,
+    action: AuditAction.CREATE,
+    entity: 'report_share',
+    captureSnapshots: false,
+  })
   @ApiOperation({ summary: 'Share a report with user or role' })
   shareReport(@Body() dto: ShareReportDto, @Request() req) {
     return this.reportsService.shareReport(dto, req.user.userId);
@@ -256,12 +297,22 @@ export class ReportsController {
   // ==================== FAVORITES ====================
 
   @Post('favorites/:templateId')
+  @AuditEvent({
+    type: AuditEventType.REPORT_FAVORITE_ADDED,
+    action: AuditAction.CREATE,
+    entity: 'report_favorite',
+  })
   @ApiOperation({ summary: 'Add report to favorites' })
   addToFavorites(@Param('templateId') templateId: string, @Request() req) {
     return this.reportsService.addToFavorites(templateId, req.user.userId);
   }
 
   @Delete('favorites/:templateId')
+  @AuditEvent({
+    type: AuditEventType.REPORT_FAVORITE_REMOVED,
+    action: AuditAction.DELETE,
+    entity: 'report_favorite',
+  })
   @ApiOperation({ summary: 'Remove report from favorites' })
   removeFromFavorites(@Param('templateId') templateId: string, @Request() req) {
     return this.reportsService.removeFromFavorites(templateId, req.user.userId);

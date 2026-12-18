@@ -21,6 +21,8 @@ import {
   ResolveExceptionDto,
   EscalateExceptionDto,
 } from './dto/bank.dto';
+import { AuditEvent } from '@common/decorators/audit-event.decorator';
+import { AuditAction, AuditEventType } from '@modules/audit/dto/audit.dto';
 
 @ApiTags('E-Mandate')
 @ApiBearerAuth()
@@ -38,6 +40,11 @@ export class BankController {
   // ==================== BANK GROUPS ====================
 
   @Post('groups')
+  @AuditEvent({
+    type: AuditEventType.BANK_GROUP_CREATED,
+    action: AuditAction.CREATE,
+    entity: 'bank_group',
+  })
   @Roles('policy_admin', 'payroll_manager')
   @ApiOperation({ summary: 'Create bank group' })
   createBankGroup(@Body() dto: CreateBankGroupDto, @Request() req) {
@@ -66,6 +73,12 @@ export class BankController {
   }
 
   @Post('groups/bulk-assign-staff')
+  @AuditEvent({
+    type: AuditEventType.BANK_GROUP_STAFF_ASSIGNED,
+    action: AuditAction.PROCESS,
+    entity: 'bank_group',
+    captureSnapshots: false,
+  })
   @Roles('policy_admin', 'payroll_manager')
   @ApiOperation({ summary: 'Bulk assign staff to a bank group' })
   bulkAssignStaffToBankGroup(@Body() dto: BulkAssignBankGroupDto, @Request() req) {
@@ -79,6 +92,11 @@ export class BankController {
   }
 
   @Put('groups/:id')
+  @AuditEvent({
+    type: AuditEventType.BANK_GROUP_UPDATED,
+    action: AuditAction.UPDATE,
+    entity: 'bank_group',
+  })
   @Roles('policy_admin', 'payroll_manager')
   @ApiOperation({ summary: 'Update bank group' })
   updateBankGroup(
@@ -90,6 +108,11 @@ export class BankController {
   }
 
   @Delete('groups/:id')
+  @AuditEvent({
+    type: AuditEventType.BANK_GROUP_DELETED,
+    action: AuditAction.DELETE,
+    entity: 'bank_group',
+  })
   @Roles('policy_admin', 'payroll_manager')
   @ApiOperation({ summary: 'Delete bank group' })
   deleteBankGroup(@Param('id') id: string, @Request() req) {
@@ -99,6 +122,12 @@ export class BankController {
   // ==================== BANK ACCOUNTS ====================
 
   @Post('accounts')
+  @AuditEvent({
+    type: AuditEventType.BANK_ACCOUNT_CREATED,
+    action: AuditAction.CREATE,
+    entity: 'bank_account',
+    captureSnapshots: false,
+  })
   @Roles('policy_admin')
   @ApiOperation({ summary: 'Create bank account' })
   createBankAccount(@Body() dto: CreateBankAccountDto, @Request() req) {
@@ -121,6 +150,12 @@ export class BankController {
   }
 
   @Put('accounts/:id')
+  @AuditEvent({
+    type: AuditEventType.BANK_ACCOUNT_UPDATED,
+    action: AuditAction.UPDATE,
+    entity: 'bank_account',
+    captureSnapshots: false,
+  })
   @Roles('policy_admin', 'payroll_manager')
   @ApiOperation({ summary: 'Update bank account' })
   updateBankAccount(
@@ -132,6 +167,12 @@ export class BankController {
   }
 
   @Delete('accounts/:id')
+  @AuditEvent({
+    type: AuditEventType.BANK_ACCOUNT_DELETED,
+    action: AuditAction.DELETE,
+    entity: 'bank_account',
+    captureSnapshots: false,
+  })
   @Roles('policy_admin', 'payroll_manager')
   @ApiOperation({ summary: 'Delete bank account' })
   deleteBankAccount(@Param('id') id: string, @Request() req) {
@@ -141,6 +182,11 @@ export class BankController {
   // ==================== PAYMENT BATCHES ====================
 
   @Post('payment-batches')
+  @AuditEvent({
+    type: AuditEventType.BANK_PAYMENT_BATCH_CREATED,
+    action: AuditAction.CREATE,
+    entity: 'bank_payment_batch',
+  })
   @ApiOperation({ summary: 'Create payment batch from payroll' })
   createPaymentBatch(@Body() dto: CreatePaymentBatchDto, @Request() req) {
     return this.bankService.createPaymentBatch(dto, req.user.userId);
@@ -171,6 +217,11 @@ export class BankController {
   }
 
   @Put('payment-batches/:id/status')
+  @AuditEvent({
+    type: AuditEventType.BANK_PAYMENT_BATCH_STATUS_UPDATED,
+    action: AuditAction.UPDATE,
+    entity: 'bank_payment_batch',
+  })
   @ApiOperation({ summary: 'Update payment batch status' })
   updatePaymentBatchStatus(
     @Param('id') id: string,
@@ -181,12 +232,24 @@ export class BankController {
   }
 
   @Post('payment-batches/:id/generate-file')
+  @AuditEvent({
+    type: AuditEventType.BANK_PAYMENT_FILE_GENERATED,
+    action: AuditAction.PROCESS,
+    entity: 'bank_payment_batch',
+    captureSnapshots: false,
+  })
   @ApiOperation({ summary: 'Generate payment file' })
   generatePaymentFile(@Param('id') id: string, @Request() req) {
     return this.bankService.generatePaymentFile(id, req.user.userId);
   }
 
   @Post('payment-batches/:id/process')
+  @AuditEvent({
+    type: AuditEventType.BANK_PAYMENT_BATCH_PROCESSED,
+    action: AuditAction.PROCESS,
+    entity: 'bank_payment_batch',
+    captureSnapshots: false,
+  })
   @Roles('policy_admin', 'cashier')
   @ApiOperation({ summary: 'Process payment batch' })
   processPayment(
@@ -198,6 +261,11 @@ export class BankController {
   }
 
   @Post('payment-batches/:id/approve')
+  @AuditEvent({
+    type: AuditEventType.BANK_PAYMENT_BATCH_APPROVED,
+    action: AuditAction.APPROVE,
+    entity: 'bank_payment_batch',
+  })
   @ApiOperation({ summary: 'Approve payment batch' })
   approvePaymentBatch(
     @Param('id') id: string,
@@ -208,18 +276,35 @@ export class BankController {
   }
 
   @Post('payment-batches/:id/execute')
+  @AuditEvent({
+    type: AuditEventType.BANK_PAYMENT_BATCH_EXECUTED,
+    action: AuditAction.PROCESS,
+    entity: 'bank_payment_batch',
+    captureSnapshots: false,
+  })
   @ApiOperation({ summary: 'Execute payment batch' })
   executePaymentBatch(@Param('id') id: string, @Body() body: { reference: string }, @Request() req) {
     return this.bankService.executePaymentBatch(id, body.reference, req.user.userId);
   }
 
   @Post('payment-batches/:id/confirm')
+  @AuditEvent({
+    type: AuditEventType.BANK_PAYMENT_BATCH_CONFIRMED,
+    action: AuditAction.PROCESS,
+    entity: 'bank_payment_batch',
+  })
   @ApiOperation({ summary: 'Confirm payment batch completion' })
   confirmPaymentBatch(@Param('id') id: string, @Request() req) {
     return this.bankService.confirmPaymentBatch(id, req.user.userId);
   }
 
   @Post('transactions/:id/retry')
+  @AuditEvent({
+    type: AuditEventType.BANK_TRANSACTION_RETRY_REQUESTED,
+    action: AuditAction.PROCESS,
+    entity: 'bank_transaction',
+    captureSnapshots: false,
+  })
   @ApiOperation({ summary: 'Retry failed transaction' })
   retryFailedTransaction(@Param('id') id: string, @Request() req) {
     return this.bankService.retryFailedTransaction(id, req.user.userId);
@@ -228,6 +313,12 @@ export class BankController {
   // ==================== BANK STATEMENTS ====================
 
   @Post('statements')
+  @AuditEvent({
+    type: AuditEventType.BANK_STATEMENT_UPLOADED,
+    action: AuditAction.CREATE,
+    entity: 'bank_statement',
+    captureSnapshots: false,
+  })
   @ApiOperation({ summary: 'Upload bank statement' })
   uploadBankStatement(@Body() dto: CreateBankStatementDto, @Request() req) {
     return this.bankService.uploadBankStatement(dto, req.user.userId);
@@ -252,6 +343,12 @@ export class BankController {
   }
 
   @Post('statements/:id/parse')
+  @AuditEvent({
+    type: AuditEventType.BANK_STATEMENT_PARSED,
+    action: AuditAction.PROCESS,
+    entity: 'bank_statement',
+    captureSnapshots: false,
+  })
   @ApiOperation({ summary: 'Parse bank statement CSV' })
   parseStatement(
     @Param('id') id: string,
@@ -264,6 +361,12 @@ export class BankController {
   // ==================== RECONCILIATION ====================
 
   @Post('reconciliations')
+  @AuditEvent({
+    type: AuditEventType.BANK_RECONCILIATION_CREATED,
+    action: AuditAction.CREATE,
+    entity: 'bank_reconciliation',
+    captureSnapshots: false,
+  })
   @ApiOperation({ summary: 'Create reconciliation' })
   createReconciliation(@Body() dto: CreateReconciliationDto, @Request() req) {
     return this.bankService.createReconciliation(dto, req.user.userId);
@@ -282,12 +385,24 @@ export class BankController {
   }
 
   @Post('reconciliations/:id/auto-match')
+  @AuditEvent({
+    type: AuditEventType.BANK_RECONCILIATION_AUTO_MATCHED,
+    action: AuditAction.PROCESS,
+    entity: 'bank_reconciliation',
+    captureSnapshots: false,
+  })
   @ApiOperation({ summary: 'Auto-match transactions' })
   autoMatchTransactions(@Param('id') id: string, @Request() req) {
     return this.bankService.autoMatchTransactions(id, req.user.userId);
   }
 
   @Post('reconciliations/manual-match')
+  @AuditEvent({
+    type: AuditEventType.BANK_TRANSACTION_MATCHED,
+    action: AuditAction.PROCESS,
+    entity: 'bank_reconciliation',
+    captureSnapshots: false,
+  })
   @ApiOperation({ summary: 'Manually match transaction' })
   manualMatchTransaction(@Body() dto: ManualMatchDto, @Request() req) {
     return this.bankService.manualMatchTransaction(dto, req.user.userId);
@@ -296,6 +411,11 @@ export class BankController {
   // ==================== EXCEPTIONS ====================
 
   @Post('exceptions')
+  @AuditEvent({
+    type: AuditEventType.BANK_EXCEPTION_CREATED,
+    action: AuditAction.CREATE,
+    entity: 'bank_exception',
+  })
   @ApiOperation({ summary: 'Create payment exception' })
   createException(@Body() dto: CreateExceptionDto, @Request() req) {
     return this.bankService.createException(dto, req.user.userId);
@@ -314,6 +434,11 @@ export class BankController {
   }
 
   @Put('exceptions/:id/resolve')
+  @AuditEvent({
+    type: AuditEventType.BANK_EXCEPTION_RESOLVED,
+    action: AuditAction.PROCESS,
+    entity: 'bank_exception',
+  })
   @ApiOperation({ summary: 'Resolve exception' })
   resolveException(
     @Param('id') id: string,
@@ -324,6 +449,11 @@ export class BankController {
   }
 
   @Put('exceptions/:id/escalate')
+  @AuditEvent({
+    type: AuditEventType.BANK_EXCEPTION_ESCALATED,
+    action: AuditAction.PROCESS,
+    entity: 'bank_exception',
+  })
   @ApiOperation({ summary: 'Escalate exception' })
   escalateException(
     @Param('id') id: string,

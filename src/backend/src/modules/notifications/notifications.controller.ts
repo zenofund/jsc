@@ -24,6 +24,9 @@ import {
   NotificationCategory,
   NotificationPriority
 } from './dto/notification.dto';
+import { AuditEvent } from '@common/decorators/audit-event.decorator';
+import { AuditAction, AuditEventType } from '@modules/audit/dto/audit.dto';
+import { SkipAudit } from '@common/decorators/skip-audit.decorator';
 
 @ApiTags('Notifications')
 @ApiBearerAuth()
@@ -36,6 +39,7 @@ export class NotificationsController {
    * POST /api/v1/notifications
    */
   @Post()
+  @SkipAudit()
   @ApiOperation({ summary: 'Create a notification' })
   create(@Body() dto: CreateNotificationDto) {
     return this.notificationsService.create(dto);
@@ -46,6 +50,7 @@ export class NotificationsController {
    * POST /api/v1/notifications/bulk
    */
   @Post('bulk')
+  @SkipAudit()
   @ApiOperation({ summary: 'Create bulk notifications for multiple users' })
   createBulk(@Body() dto: BulkCreateNotificationDto) {
     return this.notificationsService.bulkCreate(dto);
@@ -56,6 +61,7 @@ export class NotificationsController {
    * POST /api/v1/notifications/role
    */
   @Post('role')
+  @SkipAudit()
   @ApiOperation({ summary: 'Create role-based notification for all users with a specific role' })
   createRoleNotification(@Body() dto: RoleNotificationDto) {
     return this.notificationsService.createRoleNotification(dto);
@@ -66,6 +72,7 @@ export class NotificationsController {
    * POST /api/v1/notifications/subscribe
    */
   @Post('subscribe')
+  @SkipAudit()
   @ApiOperation({ summary: 'Register push subscription for current user' })
   subscribe(@Request() req, @Body() dto: CreatePushSubscriptionDto) {
     return this.notificationsService.createPushSubscription(req.user.userId, dto);
@@ -78,6 +85,7 @@ export class NotificationsController {
   }
 
   @Delete('subscribe')
+  @SkipAudit()
   @ApiOperation({ summary: 'Remove push subscription for current user' })
   unsubscribe(@Request() req, @Body() dto: RemovePushSubscriptionDto) {
     return this.notificationsService.removePushSubscription(req.user.userId, dto?.endpoint);
@@ -162,6 +170,11 @@ export class NotificationsController {
    * PUT /api/v1/notifications/:id/read
    */
   @Put(':id/read')
+  @AuditEvent({
+    type: AuditEventType.NOTIFICATION_READ,
+    action: AuditAction.UPDATE,
+    entity: 'notification',
+  })
   @ApiOperation({ summary: 'Mark notification as read' })
   markAsRead(@Param('id') id: string, @Request() req) {
     return this.notificationsService.markAsRead(id, req.user.userId, req.user.role);
@@ -172,6 +185,11 @@ export class NotificationsController {
    * PUT /api/v1/notifications/mark-all-read
    */
   @Put('mark-all-read')
+  @AuditEvent({
+    type: AuditEventType.NOTIFICATIONS_MARKED_READ,
+    action: AuditAction.UPDATE,
+    entity: 'notifications',
+  })
   @ApiOperation({ summary: 'Mark all notifications as read for current user' })
   markAllAsRead(@Request() req) {
     return this.notificationsService.markAllAsRead(req.user.userId, req.user.role);
@@ -182,6 +200,7 @@ export class NotificationsController {
    * DELETE /api/v1/notifications/:id
    */
   @Delete(':id')
+  @SkipAudit()
   @ApiOperation({ summary: 'Delete notification' })
   delete(@Param('id') id: string, @Request() req) {
     return this.notificationsService.delete(id, req.user.userId, req.user.role);
@@ -192,6 +211,7 @@ export class NotificationsController {
    * DELETE /api/v1/notifications/read/all
    */
   @Delete('read/all')
+  @SkipAudit()
   @ApiOperation({ summary: 'Delete all read notifications for current user' })
   deleteAllRead(@Request() req) {
     return this.notificationsService.deleteAllRead(req.user.userId, req.user.role);
@@ -202,6 +222,7 @@ export class NotificationsController {
    * DELETE /api/v1/notifications/expired/cleanup
    */
   @Delete('expired/cleanup')
+  @SkipAudit()
   @ApiOperation({ summary: 'Delete expired notifications (Admin only)' })
   deleteExpired() {
     return this.notificationsService.deleteExpiredNotifications();

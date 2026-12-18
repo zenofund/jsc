@@ -20,6 +20,9 @@ import {
   LoanStatus,
 } from './dto/loan.dto';
 import { LoanMigrationImportDto } from './dto/migration-import.dto';
+import { AuditEvent } from '@common/decorators/audit-event.decorator';
+import { AuditAction, AuditEventType } from '@modules/audit/dto/audit.dto';
+import { SkipAudit } from '@common/decorators/skip-audit.decorator';
 
 @ApiTags('Loans')
 @ApiBearerAuth()
@@ -34,6 +37,11 @@ export class LoansController {
   // ==================== LOAN TYPES ====================
 
   @Post('types')
+  @AuditEvent({
+    type: AuditEventType.LOAN_TYPE_CREATED,
+    action: AuditAction.CREATE,
+    entity: 'loan_type',
+  })
   @ApiOperation({ summary: 'Create loan type' })
   createLoanType(@Body() dto: CreateLoanTypeDto, @Request() req) {
     return this.loansService.createLoanType(dto, req.user.userId);
@@ -55,12 +63,22 @@ export class LoansController {
   }
 
   @Put('types/:id')
+  @AuditEvent({
+    type: AuditEventType.LOAN_TYPE_UPDATED,
+    action: AuditAction.UPDATE,
+    entity: 'loan_type',
+  })
   @ApiOperation({ summary: 'Update loan type' })
   updateLoanType(@Param('id') id: string, @Body() dto: UpdateLoanTypeDto, @Request() req) {
     return this.loansService.updateLoanType(id, dto, req.user.userId);
   }
 
   @Delete('types/:id')
+  @AuditEvent({
+    type: AuditEventType.LOAN_TYPE_DELETED,
+    action: AuditAction.DELETE,
+    entity: 'loan_type',
+  })
   @ApiOperation({ summary: 'Delete loan type' })
   deleteLoanType(@Param('id') id: string, @Request() req) {
     return this.loansService.deleteLoanType(id, req.user.userId);
@@ -69,6 +87,11 @@ export class LoansController {
   // ==================== LOAN APPLICATIONS ====================
 
   @Post('applications')
+  @AuditEvent({
+    type: AuditEventType.LOAN_APPLICATION_CREATED,
+    action: AuditAction.CREATE,
+    entity: 'loan_application',
+  })
   @ApiOperation({ summary: 'Create loan application' })
   createLoanApplication(@Body() dto: CreateLoanApplicationDto, @Request() req) {
     return this.loansService.createLoanApplication(dto, req.user.userId);
@@ -95,6 +118,7 @@ export class LoansController {
   }
 
   @Put('applications/:id')
+  @SkipAudit()
   @ApiOperation({ summary: 'Update loan application' })
   updateLoanApplication(
     @Param('id') id: string,
@@ -105,12 +129,22 @@ export class LoansController {
   }
 
   @Put('applications/:id/submit')
+  @AuditEvent({
+    type: AuditEventType.LOAN_APPLICATION_SUBMITTED,
+    action: AuditAction.PROCESS,
+    entity: 'loan_application',
+  })
   @ApiOperation({ summary: 'Submit loan application' })
   submitLoanApplication(@Param('id') id: string, @Request() req) {
     return this.loansService.submitLoanApplication(id, req.user.userId);
   }
 
   @Patch('applications/:id/approve')
+  @AuditEvent({
+    type: AuditEventType.LOAN_APPLICATION_APPROVED,
+    action: AuditAction.APPROVE,
+    entity: 'loan_application',
+  })
   @ApiOperation({ summary: 'Approve loan application' })
   approveLoanApplication(
     @Param('id') id: string,
@@ -121,6 +155,11 @@ export class LoansController {
   }
 
   @Patch('applications/:id/reject')
+  @AuditEvent({
+    type: AuditEventType.LOAN_APPLICATION_REJECTED,
+    action: AuditAction.REJECT,
+    entity: 'loan_application',
+  })
   @ApiOperation({ summary: 'Reject loan application' })
   rejectLoanApplication(
     @Param('id') id: string,
@@ -131,6 +170,11 @@ export class LoansController {
   }
 
   @Delete('applications/:id')
+  @AuditEvent({
+    type: AuditEventType.LOAN_APPLICATION_DELETED,
+    action: AuditAction.DELETE,
+    entity: 'loan_application',
+  })
   @ApiOperation({ summary: 'Delete loan application (draft only)' })
   deleteLoanApplication(@Param('id') id: string, @Request() req) {
     return this.loansService.deleteLoanApplication(id, req.user.userId);
@@ -139,6 +183,11 @@ export class LoansController {
   // ==================== GUARANTORS ====================
 
   @Post('guarantors')
+  @AuditEvent({
+    type: AuditEventType.LOAN_GUARANTOR_ADDED,
+    action: AuditAction.CREATE,
+    entity: 'loan_guarantor',
+  })
   @ApiOperation({ summary: 'Add guarantor to loan application' })
   addGuarantor(@Body() dto: CreateGuarantorDto, @Request() req) {
     return this.loansService.addGuarantor(dto, req.user.userId);
@@ -163,6 +212,11 @@ export class LoansController {
   }
 
   @Put('guarantors/:id')
+  @AuditEvent({
+    type: AuditEventType.LOAN_GUARANTOR_UPDATED,
+    action: AuditAction.UPDATE,
+    entity: 'loan_guarantor',
+  })
   @ApiOperation({ summary: 'Update guarantor (respond to request)' })
   updateGuarantor(
     @Param('id') id: string,
@@ -173,6 +227,11 @@ export class LoansController {
   }
 
   @Delete('guarantors/:id')
+  @AuditEvent({
+    type: AuditEventType.LOAN_GUARANTOR_REMOVED,
+    action: AuditAction.DELETE,
+    entity: 'loan_guarantor',
+  })
   @ApiOperation({ summary: 'Remove guarantor' })
   removeGuarantor(@Param('id') id: string, @Request() req) {
     return this.loansService.removeGuarantor(id, req.user.userId);
@@ -181,6 +240,11 @@ export class LoansController {
   // ==================== DISBURSEMENTS ====================
 
   @Post('disbursements')
+  @AuditEvent({
+    type: AuditEventType.LOAN_DISBURSEMENT_RECORDED,
+    action: AuditAction.PROCESS,
+    entity: 'loan_disbursement',
+  })
   @ApiOperation({ summary: 'Disburse loan' })
   disburseLoan(@Body() dto: DisburseLoanDto, @Request() req) {
     return this.loansService.disburseLoan(dto, req.user.userId);
@@ -205,6 +269,7 @@ export class LoansController {
   }
 
   @Put('disbursements/:id')
+  @SkipAudit()
   @ApiOperation({ summary: 'Update a disbursement' })
   updateDisbursement(
     @Param('id') id: string,
@@ -221,6 +286,11 @@ export class LoansController {
   }
 
   @Put('disbursements/:id/mark-completed')
+  @AuditEvent({
+    type: AuditEventType.LOAN_DISBURSEMENT_COMPLETED,
+    action: AuditAction.PROCESS,
+    entity: 'loan_disbursement',
+  })
   @ApiOperation({ summary: 'Mark disbursement as completed' })
   completeDisbursement(@Param('id') id: string, @Request() req) {
     return this.loansService.completeDisbursement(id, req.user.userId);
@@ -229,6 +299,11 @@ export class LoansController {
   // ==================== REPAYMENTS ====================
 
   @Post('repayments')
+  @AuditEvent({
+    type: AuditEventType.LOAN_REPAYMENT_RECORDED,
+    action: AuditAction.PROCESS,
+    entity: 'loan_repayment',
+  })
   @ApiOperation({ summary: 'Record loan repayment' })
   recordRepayment(@Body() dto: RecordRepaymentDto, @Request() req) {
     return this.loansService.recordRepayment(dto, req.user.userId);
@@ -253,6 +328,11 @@ export class LoansController {
   }
 
   @Delete('repayments/:id')
+  @AuditEvent({
+    type: AuditEventType.LOAN_REPAYMENT_DELETED,
+    action: AuditAction.DELETE,
+    entity: 'loan_repayment',
+  })
   @ApiOperation({ summary: 'Delete repayment by ID' })
   deleteRepayment(@Param('id') id: string) {
     return this.loansService.deleteRepayment(id);
@@ -273,6 +353,12 @@ export class LoansController {
   }
 
   @Post('migration/import')
+  @AuditEvent({
+    type: AuditEventType.LOAN_MIGRATION_IMPORTED,
+    action: AuditAction.PROCESS,
+    entity: 'loan_migration',
+    captureSnapshots: false,
+  })
   @ApiOperation({ summary: 'Batch import loan migration data' })
   importMigrationData(@Body() dto: LoanMigrationImportDto, @Request() req) {
     return this.loansService.importMigrationData(dto, req.user.userId);

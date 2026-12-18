@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
 import { DatabaseService } from '@common/database/database.service';
 import { AuditService } from '@modules/audit/audit.service';
-import { AuditAction } from '@modules/audit/dto/audit.dto';
+import { AuditAction, AuditEventType } from '@modules/audit/dto/audit.dto';
 import { CooperativeType, CreateCooperativeDto } from './dto/create-cooperative.dto';
 import { AddCooperativeMemberDto } from './dto/add-member.dto';
 import { RecordContributionDto } from './dto/record-contribution.dto';
@@ -90,6 +90,7 @@ export class CooperativesService {
       entity: 'cooperatives',
       entityId: cooperative.id,
       description: `Created cooperative ${cooperative.name || cooperative.code}`,
+      eventType: AuditEventType.COOPERATIVE_CREATED,
       newValues: cooperative,
     });
     
@@ -310,6 +311,7 @@ export class CooperativesService {
       entity: 'cooperatives',
       entityId: id,
       description: `Updated cooperative ${cooperative.name || cooperative.code}`,
+      eventType: AuditEventType.COOPERATIVE_UPDATED,
       oldValues: existing,
       newValues: cooperative,
     });
@@ -419,6 +421,7 @@ export class CooperativesService {
         entity: 'cooperative_members',
         entityId: member.id,
         description: `Reactivated membership for ${staff.first_name} ${staff.last_name} in ${cooperative.name}`,
+        eventType: AuditEventType.COOPERATIVE_MEMBERSHIP_REACTIVATED,
         oldValues: existingMember,
         newValues: member,
       });
@@ -452,6 +455,7 @@ export class CooperativesService {
       entity: 'cooperative_members',
       entityId: member.id,
       description: `Created membership for ${staff.first_name} ${staff.last_name} in ${cooperative.name}`,
+      eventType: AuditEventType.COOPERATIVE_MEMBERSHIP_CREATED,
       newValues: member,
     });
     
@@ -543,6 +547,7 @@ export class CooperativesService {
       entity: 'cooperative_members',
       entityId: member.id,
       description: `Removed staff ${staffId} from cooperative ${cooperativeId}`,
+      eventType: AuditEventType.COOPERATIVE_MEMBERSHIP_REMOVED,
       oldValues: member,
       newValues: updated,
     });
@@ -1124,6 +1129,13 @@ export class CooperativesService {
       entity: 'cooperative_members',
       entityId: id,
       description: `Updated membership for ${member.staff_name || 'staff'} in ${member.cooperative_name || 'cooperative'}`,
+      eventType: dto.status === 'inactive'
+        ? AuditEventType.COOPERATIVE_MEMBERSHIP_REMOVED
+        : dto.status === 'suspended'
+          ? AuditEventType.COOPERATIVE_MEMBERSHIP_SUSPENDED
+        : dto.status === 'active' && member.status !== 'active'
+          ? AuditEventType.COOPERATIVE_MEMBERSHIP_REACTIVATED
+          : AuditEventType.COOPERATIVE_MEMBERSHIP_UPDATED,
       oldValues: member,
       newValues: updated,
     });

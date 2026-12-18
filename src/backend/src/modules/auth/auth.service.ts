@@ -2,7 +2,7 @@ import { Injectable, UnauthorizedException, Logger, BadRequestException, NotFoun
 import { JwtService } from '@nestjs/jwt';
 import { DatabaseService } from '@common/database/database.service';
 import { AuditService } from '@modules/audit/audit.service';
-import { AuditAction } from '@modules/audit/dto/audit.dto';
+import { AuditAction, AuditEventType } from '@modules/audit/dto/audit.dto';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 import { LoginDto } from './dto/login.dto';
@@ -194,6 +194,7 @@ export class AuthService {
       entity: 'app_role_permissions',
       entityId: roleKey,
       description: `Updated permission template for ${roleKey}`,
+      eventType: AuditEventType.ROLE_PERMISSION_TEMPLATE_UPDATED,
       newValues: { role: roleKey, permissions: normalizedPermissions },
     });
 
@@ -338,6 +339,7 @@ export class AuthService {
       entity: 'user',
       entityId: user.id,
       description: 'User logged in',
+      eventType: AuditEventType.USER_LOGGED_IN,
     });
 
     return {
@@ -382,6 +384,7 @@ export class AuthService {
       entity: 'user',
       entityId: user.id,
       description: '2FA setup initiated',
+      eventType: AuditEventType.TWO_FACTOR_SETUP_STARTED,
     });
 
     return { issuer, account: user.email, secret, otpauth_url };
@@ -415,6 +418,7 @@ export class AuthService {
       entity: 'user',
       entityId: user.id,
       description: '2FA enabled',
+      eventType: AuditEventType.TWO_FACTOR_ENABLED,
     });
 
     return { message: '2FA enabled successfully' };
@@ -516,6 +520,7 @@ export class AuthService {
       entity: 'user',
       entityId: userId,
       description: 'Password changed',
+      eventType: AuditEventType.PASSWORD_CHANGED,
     });
 
     return {
@@ -552,6 +557,7 @@ export class AuthService {
       entity: 'user',
       entityId: targetUserId,
       description: `Admin updated password for ${user.email}`,
+      eventType: AuditEventType.PASSWORD_RESET_BY_ADMIN,
       newValues: { must_change_password: mustChangePassword },
     });
 
@@ -665,6 +671,7 @@ export class AuthService {
       entity: 'user',
       entityId: result.id,
       description: `Created user ${normalizedEmail}`,
+      eventType: AuditEventType.USER_CREATED,
       newValues: result,
     });
 
@@ -795,6 +802,7 @@ export class AuthService {
       entity: 'user',
       entityId: userId,
       description: 'Updated user details',
+      eventType: AuditEventType.USER_DETAILS_UPDATED,
       oldValues: existingUser,
       newValues: result,
     });
@@ -837,6 +845,7 @@ export class AuthService {
         entity: 'user',
         entityId: userId,
         description: 'Deleted user',
+        eventType: AuditEventType.USER_DELETED,
         oldValues,
       });
 
@@ -856,6 +865,7 @@ export class AuthService {
           entity: 'user',
           entityId: userId,
           description: 'Deactivated user due to dependent records; hard delete failed',
+          eventType: AuditEventType.USER_DEACTIVATED,
           oldValues,
           newValues: { ...oldValues, status: 'inactive' },
         });

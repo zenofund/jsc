@@ -14,6 +14,8 @@ import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse } from '@nestjs/swagg
 import { SalaryStructuresService } from './salary-structures.service';
 import { RolesGuard } from '@common/guards/roles.guard';
 import { Permissions } from '@common/decorators/permissions.decorator';
+import { AuditEvent } from '@common/decorators/audit-event.decorator';
+import { AuditAction, AuditEventType } from '@modules/audit/dto/audit.dto';
 
 @ApiTags('Salary Structures')
 @ApiBearerAuth()
@@ -23,6 +25,12 @@ export class SalaryStructuresController {
   constructor(private readonly salaryStructuresService: SalaryStructuresService) {}
 
   @Post()
+  @AuditEvent({
+    type: AuditEventType.SALARY_STRUCTURE_CREATED,
+    action: AuditAction.CREATE,
+    entity: 'salary_structure',
+    captureSnapshots: false,
+  })
   @Permissions('payroll.structure.create')
   @ApiOperation({ summary: 'Create salary structure' })
   @ApiResponse({ status: 201, description: 'Salary structure created successfully' })
@@ -83,6 +91,12 @@ export class SalaryStructuresController {
   }
 
   @Patch(':id')
+  @AuditEvent({
+    type: AuditEventType.SALARY_STRUCTURE_UPDATED,
+    action: AuditAction.UPDATE,
+    entity: 'salary_structure',
+    captureSnapshots: false,
+  })
   @Permissions('payroll.structure.update')
   @ApiOperation({ summary: 'Update salary structure' })
   @ApiResponse({ status: 200, description: 'Salary structure updated successfully' })
@@ -91,6 +105,12 @@ export class SalaryStructuresController {
   }
 
   @Delete(':id')
+  @AuditEvent({
+    type: AuditEventType.SALARY_STRUCTURE_DEACTIVATED,
+    action: AuditAction.DELETE,
+    entity: 'salary_structure',
+    captureSnapshots: false,
+  })
   @Permissions('payroll.structure.delete')
   @ApiOperation({ summary: 'Deactivate salary structure (soft delete)' })
   @ApiResponse({ status: 200, description: 'Salary structure deactivated successfully' })
@@ -99,6 +119,12 @@ export class SalaryStructuresController {
   }
 
   @Delete(':id/permanent')
+  @AuditEvent({
+    type: AuditEventType.SALARY_STRUCTURE_DELETED,
+    action: AuditAction.DELETE,
+    entity: 'salary_structure',
+    captureSnapshots: false,
+  })
   @Permissions('payroll.structure.delete')
   @ApiOperation({ summary: 'Permanently delete salary structure (hard delete)' })
   @ApiResponse({ status: 200, description: 'Salary structure permanently deleted' })

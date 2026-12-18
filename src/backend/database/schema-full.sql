@@ -415,6 +415,7 @@ CREATE TABLE audit_trail (
     action VARCHAR(255) NOT NULL,
     entity_type VARCHAR(50),
     entity_id UUID,
+    event_type VARCHAR(100),
     old_values JSONB,
     new_values JSONB,
     timestamp TIMESTAMP WITH TIME ZONE DEFAULT NOW()

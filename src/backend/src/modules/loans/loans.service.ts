@@ -3,7 +3,7 @@ import { DatabaseService } from '@common/database/database.service';
 import { NotificationsService } from '@modules/notifications/notifications.service';
 import { NotificationType, NotificationCategory, NotificationPriority } from '@modules/notifications/dto/notification.dto';
 import { AuditService } from '@modules/audit/audit.service';
-import { AuditAction } from '@modules/audit/dto/audit.dto';
+import { AuditAction, AuditEventType } from '@modules/audit/dto/audit.dto';
 import {
   CreateLoanTypeDto,
   UpdateLoanTypeDto,
@@ -624,6 +624,7 @@ export class LoansService {
           entity: 'loan_disbursements',
           entityId: linkedDisbursement.id,
           description: `Synchronized disbursement for edited loan application ${application.application_number}`,
+          eventType: AuditEventType.LOAN_DISBURSEMENT_SYNCHRONIZED,
           oldValues: linkedDisbursement,
           newValues: syncedDisbursement,
         });
@@ -636,6 +637,7 @@ export class LoansService {
       entity: 'loan_applications',
       entityId: id,
       description: `Updated loan application ${application.application_number}`,
+      eventType: AuditEventType.LOAN_APPLICATION_UPDATED,
       oldValues: previousState,
       newValues: {
         ...updatedApplication,
@@ -1217,6 +1219,7 @@ export class LoansService {
       entity: 'loan_disbursements',
       entityId: id,
       description: `Updated loan disbursement ${disbursement.disbursement_number}`,
+      eventType: AuditEventType.LOAN_DISBURSEMENT_UPDATED,
       oldValues: disbursement,
       newValues: updated,
     });

@@ -4,6 +4,9 @@ import { LeaveService } from './leave.service';
 import { RolesGuard } from '@common/guards/roles.guard';
 import { Roles } from '@common/decorators/roles.decorator';
 import { CreateLeaveTypeDto, CreateLeaveRequestDto, ApproveLeaveDto, LeaveStatus } from './dto/leave.dto';
+import { SkipAudit } from '@common/decorators/skip-audit.decorator';
+import { AuditEvent } from '@common/decorators/audit-event.decorator';
+import { AuditAction, AuditEventType } from '@modules/audit/dto/audit.dto';
 
 @ApiTags('Leave Management')
 @ApiBearerAuth()
@@ -15,6 +18,11 @@ export class LeaveController {
   // ==================== LEAVE TYPES ====================
 
   @Post('types')
+  @AuditEvent({
+    type: AuditEventType.LEAVE_TYPE_CREATED,
+    action: AuditAction.CREATE,
+    entity: 'leave_type',
+  })
   @ApiOperation({ summary: 'Create leave type' })
   createLeaveType(@Body() dto: CreateLeaveTypeDto, @Request() req) {
     return this.leaveService.createLeaveType(dto, req.user.userId);
@@ -35,6 +43,12 @@ export class LeaveController {
   // ==================== LEAVE BALANCES ====================
 
   @Post('balances/initialize')
+  @AuditEvent({
+    type: AuditEventType.LEAVE_BALANCES_INITIALIZED,
+    action: AuditAction.PROCESS,
+    entity: 'leave_balances',
+    captureSnapshots: false,
+  })
   @ApiOperation({ summary: 'Initialize leave balances for all staff for a year' })
   initializeLeaveBalances(@Body('year') year: number, @Request() req) {
     return this.leaveService.initializeLeaveBalances(year, req.user.userId);
@@ -49,6 +63,7 @@ export class LeaveController {
   // ==================== LEAVE REQUESTS ====================
 
   @Post('requests')
+  @SkipAudit()
   @ApiOperation({ summary: 'Create leave request' })
   createLeaveRequest(@Body() dto: CreateLeaveRequestDto, @Request() req) {
     return this.leaveService.createLeaveRequest(dto, req.user.userId);
@@ -93,6 +108,7 @@ export class LeaveController {
   }
 
   @Patch('requests/:id/approve')
+  @SkipAudit()
   @Roles('hr_manager')
   @ApiOperation({ summary: 'Approve leave request' })
   approveLeaveRequest(
@@ -104,6 +120,7 @@ export class LeaveController {
   }
 
   @Patch('requests/:id/reject')
+  @SkipAudit()
   @Roles('hr_manager')
   @ApiOperation({ summary: 'Reject leave request' })
   rejectLeaveRequest(
@@ -115,6 +132,7 @@ export class LeaveController {
   }
 
   @Patch('requests/:id/cancel')
+  @SkipAudit()
   @ApiOperation({ summary: 'Cancel leave request' })
   cancelLeaveRequest(@Param('id') id: string, @Request() req) {
     return this.leaveService.cancelLeaveRequest(id, req.user.userId);

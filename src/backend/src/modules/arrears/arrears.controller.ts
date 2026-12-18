@@ -3,6 +3,8 @@ import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { ArrearsService } from './arrears.service';
 import { RolesGuard } from '@common/guards/roles.guard';
 import { Permissions } from '@common/decorators/permissions.decorator';
+import { AuditEvent } from '@common/decorators/audit-event.decorator';
+import { AuditAction, AuditEventType } from '@modules/audit/dto/audit.dto';
 
 @ApiTags('Arrears')
 @ApiBearerAuth()
@@ -19,6 +21,7 @@ export class ArrearsController {
   }
 
   @Post('create')
+  @AuditEvent({ type: AuditEventType.ARREARS_CREATED, action: AuditAction.CREATE, entity: 'arrears' })
   @Permissions('arrears.create')
   @ApiOperation({ summary: 'Create manual arrears/adjustment' })
   createArrears(@Body() body: any, @Request() req) {
@@ -26,6 +29,12 @@ export class ArrearsController {
   }
 
   @Post('preview')
+  @AuditEvent({
+    type: AuditEventType.ARREARS_PREVIEWED,
+    action: AuditAction.PROCESS,
+    entity: 'arrears_preview',
+    captureSnapshots: false,
+  })
   @Permissions('arrears.preview')
   @ApiOperation({ summary: 'Preview calculated manual salary arrears' })
   previewManualArrears(@Body() body: any) {
@@ -33,6 +42,7 @@ export class ArrearsController {
   }
 
   @Post(':id/delete')
+  @AuditEvent({ type: AuditEventType.ARREARS_DELETED, action: AuditAction.DELETE, entity: 'arrears' })
   @Permissions('arrears.delete')
   @ApiOperation({ summary: 'Delete arrears' })
   deleteArrears(@Param('id') id: string, @Request() req) {
@@ -40,6 +50,7 @@ export class ArrearsController {
   }
 
   @Post(':id/approve')
+  @AuditEvent({ type: AuditEventType.ARREARS_APPROVED, action: AuditAction.APPROVE, entity: 'arrears' })
   @Permissions('arrears.approve')
   @ApiOperation({ summary: 'Approve arrears' })
   approveArrears(@Param('id') id: string, @Request() req) {
@@ -47,6 +58,7 @@ export class ArrearsController {
   }
 
   @Post(':id/reject')
+  @AuditEvent({ type: AuditEventType.ARREARS_REJECTED, action: AuditAction.REJECT, entity: 'arrears' })
   @Permissions('arrears.reject')
   @ApiOperation({ summary: 'Reject arrears' })
   rejectArrears(@Param('id') id: string, @Body() body: { reason?: string }, @Request() req) {
@@ -54,6 +66,12 @@ export class ArrearsController {
   }
 
   @Post('bulk-approve')
+  @AuditEvent({
+    type: AuditEventType.ARREARS_BULK_APPROVED,
+    action: AuditAction.APPROVE,
+    entity: 'arrears',
+    captureSnapshots: false,
+  })
   @Permissions('arrears.bulk_approve')
   @ApiOperation({ summary: 'Bulk approve arrears' })
   bulkApproveArrears(@Body() body: { arrearsIds?: string[] }, @Request() req) {
@@ -61,6 +79,12 @@ export class ArrearsController {
   }
 
   @Post('bulk-reject')
+  @AuditEvent({
+    type: AuditEventType.ARREARS_BULK_REJECTED,
+    action: AuditAction.REJECT,
+    entity: 'arrears',
+    captureSnapshots: false,
+  })
   @Permissions('arrears.bulk_reject')
   @ApiOperation({ summary: 'Bulk reject arrears' })
   bulkRejectArrears(@Body() body: { arrearsIds?: string[]; reason?: string }, @Request() req) {
@@ -68,6 +92,12 @@ export class ArrearsController {
   }
 
   @Post('bulk-merge')
+  @AuditEvent({
+    type: AuditEventType.ARREARS_BULK_MERGED,
+    action: AuditAction.PROCESS,
+    entity: 'arrears',
+    captureSnapshots: false,
+  })
   @Permissions('arrears.bulk_merge')
   @ApiOperation({ summary: 'Bulk merge arrears to payroll batch' })
   bulkMergeArrears(
@@ -82,6 +112,7 @@ export class ArrearsController {
   }
 
   @Post(':id/merge')
+  @AuditEvent({ type: AuditEventType.ARREARS_MERGED, action: AuditAction.PROCESS, entity: 'arrears' })
   @Permissions('arrears.merge')
   @ApiOperation({ summary: 'Merge arrears to payroll batch' })
   mergeArrearsToPayroll(@Param('id') id: string, @Body() body: { payrollBatchId: string }, @Request() req) {
@@ -89,6 +120,7 @@ export class ArrearsController {
   }
 
   @Post(':id/recalculate')
+  @AuditEvent({ type: AuditEventType.ARREARS_RECALCULATED, action: AuditAction.PROCESS, entity: 'arrears' })
   @Permissions('arrears.recalculate')
   @ApiOperation({ summary: 'Recalculate arrears amount' })
   recalculateArrears(@Param('id') id: string, @Request() req) {

@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException, Logger, Inject, forwardRef } from '@nestjs/common';
 import { DatabaseService } from '@common/database/database.service';
 import { AuditService } from '@modules/audit/audit.service';
-import { AuditAction } from '@modules/audit/dto/audit.dto';
+import { AuditAction, AuditEventType } from '@modules/audit/dto/audit.dto';
 import { CreateLeaveTypeDto, CreateLeaveRequestDto, ApproveLeaveDto, LeaveStatus } from './dto/leave.dto';
 import { WorkflowService } from '@modules/workflow/workflow.service';
 import { NotificationsService } from '@modules/notifications/notifications.service';
@@ -296,6 +296,7 @@ export class LeaveService {
       entity: 'leave_request',
       entityId: request.id,
       description: `Created leave request ${requestNumber} for ${daysDiff} days`,
+      eventType: AuditEventType.LEAVE_REQUEST_CREATED,
       newValues: request,
     });
 
@@ -459,6 +460,7 @@ export class LeaveService {
       entity: 'leave_request',
       entityId: request.id,
       description: `Approved leave request ${request.request_number}`,
+      eventType: AuditEventType.LEAVE_REQUEST_APPROVED,
       oldValues: { status: 'pending' },
       newValues: { status: 'approved' },
     });
@@ -508,6 +510,7 @@ export class LeaveService {
       entity: 'leave_request',
       entityId: request.id,
       description: `Rejected leave request ${request.request_number}`,
+      eventType: AuditEventType.LEAVE_REQUEST_REJECTED,
       oldValues: { status: 'pending' },
       newValues: { status: 'rejected' },
     });
@@ -559,6 +562,7 @@ export class LeaveService {
       entity: 'leave_request',
       entityId: request.id,
       description: `Cancelled leave request ${request.request_number}`,
+      eventType: AuditEventType.LEAVE_REQUEST_CANCELLED,
       oldValues: { status: request.status },
       newValues: { status: 'cancelled' },
     });

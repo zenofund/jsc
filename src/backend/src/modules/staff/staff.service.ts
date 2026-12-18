@@ -7,7 +7,7 @@ import { UpdateStaffDto } from './dto/update-staff.dto';
 import { QueryStaffDto } from './dto/query-staff.dto';
 import * as bcrypt from 'bcrypt';
 import { v4 as uuidv4 } from 'uuid';
-import { AuditAction } from '@modules/audit/dto/audit.dto';
+import { AuditAction, AuditEventType } from '@modules/audit/dto/audit.dto';
 import { NotificationsService } from '@modules/notifications/notifications.service';
 import { NotificationType, NotificationCategory, NotificationPriority } from '@modules/notifications/dto/notification.dto';
 import { DepartmentsService } from '@modules/departments/departments.service';
@@ -302,6 +302,7 @@ export class StaffService {
       entity: 'staff',
       entityId: staff.id,
       description: `Created staff member ${staff.first_name} ${staff.last_name}`,
+      eventType: AuditEventType.STAFF_CREATED,
       newValues: staff,
     });
 
@@ -671,6 +672,7 @@ export class StaffService {
       entity: 'staff',
       entityId: id,
       description: `Updated staff member ${updated.first_name} ${updated.last_name}`,
+      eventType: AuditEventType.STAFF_DETAILS_UPDATED,
       oldValues: existing,
       newValues: updated,
     });
@@ -683,12 +685,23 @@ export class StaffService {
    * Delete staff (soft delete)
    */
   async remove(id: string, userId: string) {
-    await this.findOne(id);
+    const existing = await this.findOne(id);
 
-    await this.databaseService.query(
-      `UPDATE staff SET status = 'terminated', updated_at = NOW() WHERE id = $1`,
+    const updated = await this.databaseService.queryOne(
+      `UPDATE staff SET status = 'terminated', updated_at = NOW() WHERE id = $1 RETURNING *`,
       [id],
     );
+
+    await this.auditService.log({
+      userId,
+      action: AuditAction.UPDATE,
+      entity: 'staff',
+      entityId: id,
+      description: `Terminated staff member ${existing.first_name} ${existing.last_name}`,
+      eventType: AuditEventType.STAFF_TERMINATED,
+      oldValues: existing,
+      newValues: updated,
+    });
 
     this.logger.log(`Staff ${id} soft deleted by user ${userId}`);
     return { message: 'Staff member terminated successfully' };
@@ -1546,10 +1559,11 @@ export class StaffService {
         // We'll leave it as null and use description/newValues to store batch info.
         await this.auditService.log({
           userId,
-          action: AuditAction.CREATE,
+          action: AuditAction.PROCESS,
           entity: 'staff',
           entityId: null,
           description: `Bulk imported ${validStaffToInsert.length} staff members`,
+          eventType: AuditEventType.STAFF_IMPORT_COMPLETED,
           newValues: { count: validStaffToInsert.length, success: results.success, failed: results.failed },
         });
       }

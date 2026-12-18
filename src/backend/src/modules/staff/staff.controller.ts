@@ -23,6 +23,8 @@ import { RolesGuard } from '@common/guards/roles.guard';
 import { Roles } from '@common/decorators/roles.decorator';
 import { Permissions } from '@common/decorators/permissions.decorator';
 import { SkipAudit } from '../../common/decorators/skip-audit.decorator';
+import { AuditEvent } from '@common/decorators/audit-event.decorator';
+import { AuditAction, AuditEventType } from '@modules/audit/dto/audit.dto';
 
 @ApiTags('Staff')
 @ApiBearerAuth()
@@ -118,6 +120,11 @@ export class StaffController {
   }
 
   @Post('requests')
+  @AuditEvent({
+    type: AuditEventType.STAFF_REQUEST_CREATED,
+    action: AuditAction.CREATE,
+    entity: 'staff_request',
+  })
   @ApiOperation({ summary: 'Create staff request' })
   createStaffRequest(@Body() body: any, @Request() req) {
     const staffId = String(body?.staff_id || '');
@@ -136,6 +143,11 @@ export class StaffController {
   }
 
   @Post('requests/:id/approve')
+  @AuditEvent({
+    type: AuditEventType.STAFF_REQUEST_APPROVED,
+    action: AuditAction.APPROVE,
+    entity: 'staff_request',
+  })
   @Permissions('staff.request.approve')
   @ApiOperation({ summary: 'Approve staff request' })
   approveRequest(@Param('id') id: string, @Body() body: { notes?: string }, @Request() req) {
@@ -143,6 +155,11 @@ export class StaffController {
   }
 
   @Post('requests/:id/reject')
+  @AuditEvent({
+    type: AuditEventType.STAFF_REQUEST_REJECTED,
+    action: AuditAction.REJECT,
+    entity: 'staff_request',
+  })
   @Permissions('staff.request.reject')
   @ApiOperation({ summary: 'Reject staff request' })
   rejectRequest(@Param('id') id: string, @Body() body: { notes?: string }, @Request() req) {
@@ -157,6 +174,12 @@ export class StaffController {
   }
 
   @Post('documents')
+  @AuditEvent({
+    type: AuditEventType.STAFF_DOCUMENT_UPLOADED,
+    action: AuditAction.CREATE,
+    entity: 'staff_document',
+    captureSnapshots: false,
+  })
   @ApiOperation({ summary: 'Upload staff document' })
   createStaffDocument(@Body() body: any, @Request() req) {
     const staffId = String(body?.staff_id || '');
@@ -165,6 +188,12 @@ export class StaffController {
   }
 
   @Delete('documents/:id')
+  @AuditEvent({
+    type: AuditEventType.STAFF_DOCUMENT_DELETED,
+    action: AuditAction.DELETE,
+    entity: 'staff_document',
+    captureSnapshots: false,
+  })
   @Permissions('staff.document.delete')
   @ApiOperation({ summary: 'Delete staff document' })
   removeStaffDocument(@Param('id') id: string) {
@@ -200,12 +229,19 @@ export class StaffController {
 
   @Post('bulk-import')
   @Permissions('staff.record.import')
+  @SkipAudit()
   @ApiOperation({ summary: 'Bulk import staff records' })
   bulkImport(@Body() staffRecords: BulkCreateStaffDto[], @Request() req) {
     return this.staffService.bulkImport(staffRecords, req.user.userId);
   }
 
   @Post('sync-users')
+  @AuditEvent({
+    type: AuditEventType.STAFF_USERS_SYNCED,
+    action: AuditAction.PROCESS,
+    entity: 'staff_user_sync',
+    captureSnapshots: false,
+  })
   @Roles('policy_admin')
   @ApiOperation({ summary: 'Sync legacy staff members who do not have user accounts' })
   syncLegacyStaffUsers(@Request() req) {
@@ -214,6 +250,11 @@ export class StaffController {
 
   @Post(':id/create-user')
   @Roles('policy_admin')
+  @AuditEvent({
+    type: AuditEventType.USER_CREATED,
+    action: AuditAction.CREATE,
+    entity: 'user',
+  })
   @ApiOperation({ summary: 'Create user account for staff member and send welcome email' })
   @ApiResponse({ status: 201, description: 'User account created and welcome email sent' })
   createUserAccount(

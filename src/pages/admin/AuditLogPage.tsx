@@ -7,6 +7,7 @@ import { isFeatureDisabledError } from '../../lib/feature-toggle-errors';
 import { PageSkeleton } from '../../components/PageLoader';
 import { Search, Filter, RefreshCw, Clock } from 'lucide-react';
 import { Modal } from '../../components/Modal';
+import { getAuditEventPresentation } from '../../lib/audit-event-presentation';
 
 interface AuditLog {
   id: string;
@@ -15,6 +16,7 @@ interface AuditLog {
   user_email?: string;
   user_role?: string;
   action: string;
+  event_type?: string;
   entity: string;
   entity_id: string;
   description?: string;
@@ -45,11 +47,6 @@ export function AuditLogPage() {
   const [dateRangeMode, setDateRangeMode] = useState<string>('recent');
   const [customStartDate, setCustomStartDate] = useState('');
   const [customEndDate, setCustomEndDate] = useState('');
-  
-  const formatEntity = (value: string) => {
-    const clean = String(value || '').replace(/_/g, ' ').toLowerCase();
-    return clean.charAt(0).toUpperCase() + clean.slice(1);
-  };
   
   const truncateId = (id?: string) => (id ? id.slice(0, 8) + '…' : '');
 
@@ -92,86 +89,14 @@ export function AuditLogPage() {
       maximumFractionDigits: 2,
     }).format(value);
 
-  const getRawFriendlyLabel = (value: unknown) => {
-    const text = String(value || '').trim();
-    if (!text) return '';
-    if (isUuidLike(text)) return truncateId(text);
-    return text;
-  };
+  const getEventPresentation = (log: AuditLog) =>
+    getAuditEventPresentation(log, formatTimestampWAT(log.created_at).time);
 
-  const inferEntityKind = (log: AuditLog) => {
-    const entity = String(log.entity || '').trim().toLowerCase();
-    const description = String(log.description || '').trim().toLowerCase();
-    const snapshot = getEntitySnapshot(log);
-    const snapshotKeys = Object.keys(snapshot).map((key) => key.toLowerCase());
-
-    if (description.includes('/cooperatives/members/')) return 'cooperative_member';
-    if (description.includes('/cooperatives/contributions')) return 'cooperative_contribution';
-    if (description.includes('/cooperatives/')) return 'cooperative';
-    if (description.includes('/promotions/')) return 'promotion';
-    if (description.includes('/loans/applications/')) return 'loan_application';
-    if (description.includes('/loans/types/')) return 'loan_type';
-    if (description.includes('/staff/')) return 'staff';
-    if (description.includes('/departments/')) return 'department';
-    if (description.includes('/users/')) return 'user';
-    if (description.includes('/payroll/batches/')) return 'payroll';
-
-    if (snapshotKeys.includes('member_number') || snapshotKeys.includes('monthly_contribution')) {
-      return 'cooperative_member';
-    }
-    if (
-      snapshotKeys.includes('staff_id') &&
-      (snapshotKeys.includes('cooperative_id') ||
-        entity === 'cooperatives' ||
-        entity === 'cooperative') &&
-      (snapshotKeys.includes('join_date') ||
-        snapshotKeys.includes('shares_owned') ||
-        snapshotKeys.includes('registration_fee_amount') ||
-        snapshotKeys.includes('annual_subscription_amount'))
-    ) {
-      return 'cooperative_member';
-    }
-    if (snapshotKeys.includes('contribution_month') || snapshotKeys.includes('contribution_type')) {
-      return 'cooperative_contribution';
-    }
-    if (
-      snapshotKeys.includes('new_grade_level') ||
-      snapshotKeys.includes('new_step') ||
-      snapshotKeys.includes('promotion_type') ||
-      snapshotKeys.includes('effective_date') ||
-      snapshotKeys.includes('promotion_date')
-    ) {
-      return 'promotion';
-    }
-
-    if (entity === 'cooperatives' || entity === 'cooperative') return 'cooperative';
-    if (entity === 'promotions' || entity === 'promotion') return 'promotion';
-    if (entity === 'departments' || entity === 'department') return 'department';
-    if (entity === 'staff' || entity === 'staffs' || entity === 'employees') return 'staff';
-    if (entity === 'users' || entity === 'user') return 'user';
-    if (entity === 'payroll' || entity === 'payroll_batch' || entity === 'payroll_batches') return 'payroll';
-    if (entity === 'loan_application' || entity === 'loan_applications') return 'loan_application';
-    if (entity === 'loan_type' || entity === 'loan_types') return 'loan_type';
-    if (entity === 'cooperative_member' || entity === 'cooperative_members' || entity === 'member' || entity === 'members') {
-      return 'cooperative_member';
-    }
-
-    return entity || 'record';
-  };
+  const getPresentationEntityKind = (log: AuditLog) =>
+    getAuditEventPresentation(log).entityKind;
 
   const getRecordTypeLabel = (log: AuditLog) => {
-    const kind = inferEntityKind(log);
-    if (kind === 'promotion') return 'Promotion';
-    if (kind === 'cooperative_member') return 'Cooperative Membership';
-    if (kind === 'cooperative_contribution') return 'Cooperative Contribution';
-    if (kind === 'loan_application') return 'Loan Application';
-    if (kind === 'loan_type') return 'Loan Type';
-    if (kind === 'payroll') return 'Payroll Batch';
-    if (kind === 'user') return 'User Account';
-    if (kind === 'staff') return 'Staff Record';
-    if (kind === 'department') return 'Department';
-    if (kind === 'cooperative') return 'Cooperative';
-    return formatEntity(kind);
+    return getAuditEventPresentation(log).recordLabel;
   };
 
   const normalizeFieldKey = (field: string) =>
@@ -318,34 +243,6 @@ export function AuditLogPage() {
   const isSensitiveAuditField = (field: string) =>
     /(password|token|secret|authorization|credential|private[_-]?key|api[_-]?key|otp|totp)/i.test(field);
 
-  const getBusinessNote = (log: AuditLog, resolved?: ResolvedEntityInfo | null) => {
-    const action = String(log.action || '').trim().toLowerCase();
-    const target = getTargetDisplayName(log, resolved);
-    const recordType = getRecordTypeLabel(log).toLowerCase();
-
-    if (inferEntityKind(log) === 'promotion') {
-      const source = resolved?.data || getEntitySnapshot(log);
-      const staffName = String(source?.staff_name || getPersonName(source) || '').trim();
-      const nextLevel = formatGradeStep(source?.new_grade_level, source?.new_step);
-      const effectiveDate = source?.effective_date || source?.promotion_date;
-      const effectiveLabel = effectiveDate ? formatTimestampWAT(String(effectiveDate)).date : '';
-      const detailParts = [nextLevel, effectiveLabel && effectiveLabel !== '-' ? `effective ${effectiveLabel}` : ''].filter(Boolean);
-
-      if (action === 'create') return `${staffName || 'A staff member'} was submitted for promotion${detailParts.length ? ` ${detailParts.join(', ')}` : ''}.`;
-      if (action === 'approve') return `${staffName || 'The staff member'}'s promotion was approved${detailParts.length ? ` ${detailParts.join(', ')}` : ''}.`;
-      if (action === 'reject') return `${staffName || 'The staff member'}'s promotion was rejected.`;
-    }
-
-    if (action === 'create') return `${target} was created.`;
-    if (action === 'update') return `${target} was updated.`;
-    if (action === 'delete') return `${target} was removed.`;
-    if (action === 'approve') return `${target} was approved.`;
-    if (action === 'reject') return `${target} was rejected.`;
-    if (action === 'login') return `The user signed into their account.`;
-    if (action === 'logout') return `The user signed out of their account.`;
-    return `${toDisplayCase(action) || 'This'} action was recorded for this ${recordType}.`;
-  };
-
   const getRawSystemNote = (log: AuditLog) => {
     const raw = String(log.description || '').trim();
     if (!raw) return 'No technical note was recorded.';
@@ -435,70 +332,6 @@ export function AuditLogPage() {
     const newObj = getCanonicalObject(log.new_values);
     const oldObj = getCanonicalObject(log.old_values);
     return Object.keys(newObj).length > 0 ? newObj : oldObj;
-  };
-
-  const getSnapshotLabel = (log: AuditLog) => {
-    const snapshot = getEntitySnapshot(log);
-    const entity = inferEntityKind(log);
-
-    const directCandidates = [
-      snapshot.name,
-      snapshot.title,
-      snapshot.full_name,
-      snapshot.staff_name,
-      snapshot.batch_number,
-      snapshot.reference_number,
-      snapshot.email,
-      snapshot.code,
-    ]
-      .map((value) => getRawFriendlyLabel(value))
-      .filter(Boolean);
-
-    if (entity === 'staff' || entity === 'staffs' || entity === 'employees') {
-      const staffName = getPersonName(snapshot);
-      if (staffName) return staffName;
-    }
-
-    if (entity === 'department') {
-      const name = getRawFriendlyLabel(snapshot.name);
-      if (name) {
-        return /department$/i.test(name) ? name : `${name} Department`;
-      }
-    }
-
-    if (entity === 'payroll') {
-      const batchNumber = getRawFriendlyLabel(snapshot.batch_number);
-      if (batchNumber) return `Payroll Batch ${batchNumber}`;
-      const month = getRawFriendlyLabel(snapshot.month);
-      if (month) return `Payroll for ${month}`;
-    }
-
-    if (entity === 'cooperative_member') {
-      const staffName = getRawFriendlyLabel(snapshot.staff_name) || getPersonName(snapshot);
-      const cooperativeName = getRawFriendlyLabel(snapshot.cooperative_name);
-      if (staffName && cooperativeName) return `${staffName} in ${cooperativeName}`;
-      if (staffName) return `${staffName}'s membership`;
-    }
-
-    if (entity === 'cooperative') {
-      const cooperativeName = getRawFriendlyLabel(snapshot.name || snapshot.cooperative_name);
-      if (cooperativeName) return cooperativeName;
-    }
-
-    if (entity === 'promotion') {
-      const staffName = getRawFriendlyLabel(snapshot.staff_name);
-      if (staffName) return `Promotion for ${staffName}`;
-    }
-
-    if (entity === 'loan_application') {
-      const reference = getRawFriendlyLabel(snapshot.reference_number);
-      if (reference) return `Loan Application ${reference}`;
-      const staffName = getRawFriendlyLabel(snapshot.staff_name);
-      if (staffName) return `${staffName}'s loan application`;
-    }
-
-    if (directCandidates[0]) return directCandidates[0];
-    return '';
   };
 
   const getFieldLabel = (field: string) => {
@@ -630,45 +463,6 @@ export function AuditLogPage() {
     return parts.length > 0 ? `Promotion ${parts.join(' ')}` : 'Promotion';
   };
 
-  const buildPromotionNarrative = (log: AuditLog, resolved?: ResolvedEntityInfo | null) => {
-    const source = resolved?.data || getEntitySnapshot(log);
-    const actor = String(log.user_name || log.user_email || log.user_id || 'A user').trim() || 'A user';
-    const action = String(log.action || '').trim().toLowerCase();
-    const staffName = String(source?.staff_name || getPersonName(source) || '').trim() || 'a staff member';
-    const previousLevel = formatGradeStep(source?.old_grade_level, source?.old_step);
-    const nextLevel = formatGradeStep(source?.new_grade_level, source?.new_step);
-    const effectiveDate = source?.effective_date || source?.promotion_date;
-    const effectiveLabel = effectiveDate ? formatTimestampWAT(String(effectiveDate)).date : '';
-    const promotionType = String(source?.promotion_type || '').trim();
-    const time = formatTimestampWAT(log.created_at).time;
-
-    const details = [
-      nextLevel ? `to ${nextLevel}` : '',
-      effectiveLabel && effectiveLabel !== '-' ? `effective ${effectiveLabel}` : '',
-      promotionType ? `as a ${toDisplayCase(promotionType)} promotion` : '',
-    ].filter(Boolean).join(' ');
-
-    if (action === 'create') {
-      return `${actor} created a promotion request for ${staffName}${details ? ` ${details}` : ''} at ${time}.`;
-    }
-    if (action === 'approve') {
-      return `${actor} approved ${staffName}'s promotion${details ? ` ${details}` : ''} at ${time}.`;
-    }
-    if (action === 'reject') {
-      return `${actor} rejected ${staffName}'s promotion${details ? ` ${details}` : ''} at ${time}.`;
-    }
-    if (action === 'update') {
-      const changeText =
-        previousLevel && nextLevel
-          ? ` from ${previousLevel} to ${nextLevel}`
-          : nextLevel
-            ? ` to ${nextLevel}`
-            : '';
-      return `${actor} updated ${staffName}'s promotion${changeText}${effectiveLabel && effectiveLabel !== '-' ? ` effective ${effectiveLabel}` : ''} at ${time}.`;
-    }
-    return `${actor} recorded a promotion for ${staffName}${details ? ` ${details}` : ''} at ${time}.`;
-  };
-
   const getFriendlyReferenceValue = (field: string, value: any, resolved?: ResolvedEntityInfo | null) => {
     const canonical = getCanonicalFieldName(field);
     if (canonical === 'department_id' && resolved?.kind === 'department') return resolved.label;
@@ -779,78 +573,18 @@ export function AuditLogPage() {
     }
   };
 
-  const getTargetDisplayName = (log: AuditLog, resolved: any) => {
-    const entity = inferEntityKind(log);
-    const snapshotLabel = getSnapshotLabel(log);
-    if (snapshotLabel) {
-      return snapshotLabel;
+  const getTargetDisplayName = (log: AuditLog) => {
+    const presentation = getAuditEventPresentation(log);
+    if (presentation.certainty === 'legacy_uncertain') return 'Unclassified audit entry';
+    if (presentation.subjectLabel) {
+      return `${presentation.subjectLabel} — ${presentation.recordLabel}`;
     }
-
-    if (resolved?.label) {
-      return resolved.label;
-    }
-
-    if (entity) {
-      if (entity === 'cooperative_member' && log.entity_id) return `Membership ${truncateId(log.entity_id)}`;
-      if (log.entity_id) return `${getRecordTypeLabel(log)} ${truncateId(log.entity_id)}`;
-      return getRecordTypeLabel(log);
-    }
-    return 'the record';
+    return presentation.recordLabel;
   };
 
-  const getLaymanSummary = (log: AuditLog, resolved: any) => {
-    if (inferEntityKind(log) === 'promotion') {
-      return buildPromotionNarrative(log, resolved);
-    }
-    const actor = String(log.user_name || log.user_email || log.user_id || 'A user').trim() || 'A user';
-    const action = String(log.action || '').trim().toLowerCase();
-    const target = getTargetDisplayName(log, resolved);
-    const when = formatTimestampWAT(log.created_at).time;
+  const getLaymanSummary = (log: AuditLog) => getEventPresentation(log).summary;
 
-    if (action === 'delete') {
-      const status = String(resolved?.data?.status || '').trim().toLowerCase();
-      const verb = status === 'inactive' ? 'deactivated' : 'deleted';
-      return `${actor} ${verb} ${target} at ${when}.`;
-    }
-    if (action === 'create') {
-      return `${actor} created ${target} at ${when}.`;
-    }
-    if (action === 'update') {
-      return `${actor} updated ${target} at ${when}.`;
-    }
-    if (action === 'approve') {
-      return `${actor} approved ${target} at ${when}.`;
-    }
-    if (action === 'reject') {
-      return `${actor} rejected ${target} at ${when}.`;
-    }
-    if (action === 'login') {
-      return `${actor} logged into the system at ${when}.`;
-    }
-    if (action === 'logout') {
-      return `${actor} logged out of the system at ${when}.`;
-    }
-    if (action) {
-      return `${actor} performed ${formatEntity(action)} on ${target} at ${when}.`;
-    }
-    return `${actor} performed an action at ${when}.`;
-  };
-
-  const getActionLabel = (log: AuditLog) => {
-    const desc = String(log.description || '');
-    if (String(log.entity || '').toLowerCase() === 'payroll' && desc.toLowerCase().startsWith('approval stage')) {
-      const first = desc.split('|')[0]?.trim();
-      return first || formatEntity(log.action);
-    }
-    const kind = inferEntityKind(log);
-    if (kind === 'cooperative_member' && String(log.action || '').trim().toLowerCase() === 'update') {
-      return 'Membership Updated';
-    }
-    if (kind === 'cooperative_member' && String(log.action || '').trim().toLowerCase() === 'create') {
-      return 'Membership Created';
-    }
-    return formatEntity(log.action);
-  };
+  const getActionLabel = (log: AuditLog) => getAuditEventPresentation(log).actionLabel;
 
   const getChangeRows = (oldVal?: any, newVal?: any, resolved?: ResolvedEntityInfo | null) => {
     const oldObj = getCanonicalObject(oldVal);
@@ -884,8 +618,9 @@ export function AuditLogPage() {
   const getEventChangeRows = (log: AuditLog, resolved?: ResolvedEntityInfo | null) => {
     const oldValues = getCanonicalObject(log.old_values);
     const newValues = getCanonicalObject(log.new_values);
+    const changeKind = getAuditEventPresentation(log).changeKind;
     if (
-      ['create', 'delete'].includes(String(log.action || '').toLowerCase()) ||
+      ['create', 'delete'].includes(changeKind) ||
       Object.keys(oldValues).length === 0 ||
       Object.keys(newValues).length === 0
     ) {
@@ -894,9 +629,12 @@ export function AuditLogPage() {
     return getChangeRows(oldValues, newValues, resolved);
   };
 
-  const getCreatedDetailRows = (log: AuditLog) => {
-    if (String(log.action || '').toLowerCase() !== 'create') return [];
-    return Object.entries(getCanonicalObject(log.new_values))
+  const getRecordedValueRows = (log: AuditLog) => {
+    const newValues = getCanonicalObject(log.new_values);
+    const values = Object.keys(newValues).length > 0
+      ? newValues
+      : getCanonicalObject(log.old_values);
+    return Object.entries(values)
       .filter(([field]) => !hiddenChangeFields.has(field) && !isSensitiveAuditField(field))
       .map(([field, value]) => ({
         field,
@@ -906,30 +644,11 @@ export function AuditLogPage() {
   };
 
   const getActivityPreview = (log: AuditLog) => {
-    const action = String(log.action || '').toLowerCase();
-    if (action === 'create') {
-      const fields = getCreatedDetailRows(log).map((row) => row.label);
-      const preview = fields.slice(0, 4).join(', ');
-      const remainder = fields.length > 4 ? ` and ${fields.length - 4} more` : '';
-      return fields.length ? `Created with: ${preview}${remainder}` : getBusinessNote(log, null);
-    }
-
-    const rows = getEventChangeRows(log);
-    if (rows.length > 0) {
-      const fields = rows.slice(0, 4).map((row) => row.label);
-      const remainder = rows.length > 4 ? ` and ${rows.length - 4} more` : '';
-      return `Changed: ${fields.join(', ')}${remainder}`;
-    }
-
-    if (action === 'update' && Object.keys(getCanonicalObject(log.new_values)).length > 0) {
-      return 'Updated; previous values were not recorded.';
-    }
-
-    return getBusinessNote(log, null);
+    return getEventPresentation(log).detail;
   };
 
   const buildResolvedEntity = async (log: AuditLog): Promise<ResolvedEntityInfo | null> => {
-    const entity = inferEntityKind(log);
+    const entity = getPresentationEntityKind(log);
     const entityId = String(log.entity_id || '').trim();
     const snapshot = getEntitySnapshot(log);
     const snapshotStaffId = String(snapshot.staff_id || '').trim();
@@ -1244,7 +963,14 @@ export function AuditLogPage() {
       const entityId = String(selectedLog.entity_id || '').trim();
       setResolvedEntity(null);
       setEntityResolutionFailed(false);
-      if (!entityId) return;
+      const presentation = getAuditEventPresentation(selectedLog);
+      if (
+        !entityId ||
+        presentation.entityKind === 'record' ||
+        !['explicit', 'verified_legacy'].includes(presentation.certainty)
+      ) {
+        return;
+      }
 
       setResolvingEntity(true);
       try {
@@ -1320,8 +1046,8 @@ export function AuditLogPage() {
         if (!query) return true;
         const haystack = [
           JSON.stringify(log),
-          getTargetDisplayName(log, null),
-          getLaymanSummary(log, null),
+          getTargetDisplayName(log),
+          getLaymanSummary(log),
           getActivityPreview(log),
           formatRole(log.user_role),
         ]
@@ -1357,7 +1083,7 @@ export function AuditLogPage() {
       header: 'Record',
       accessor: (log: AuditLog) => (
         <div className="min-w-[180px]">
-          <div className="font-medium text-foreground">{getTargetDisplayName(log, null)}</div>
+          <div className="font-medium text-foreground">{getTargetDisplayName(log)}</div>
           <div className="text-xs text-muted-foreground">{getRecordTypeLabel(log)}</div>
         </div>
       )
@@ -1374,6 +1100,23 @@ export function AuditLogPage() {
       } 
     },
   ];
+
+  const selectedPresentation = selectedLog ? getEventPresentation(selectedLog) : null;
+  const selectedOldValues = selectedLog ? getCanonicalObject(selectedLog.old_values) : {};
+  const selectedNewValues = selectedLog ? getCanonicalObject(selectedLog.new_values) : {};
+  const selectedChangeRows = selectedLog ? getEventChangeRows(selectedLog, resolvedEntity) : [];
+  const selectedRecordedValueRows = selectedLog ? getRecordedValueRows(selectedLog) : [];
+  const hasSingleRecordedSnapshot =
+    (Object.keys(selectedOldValues).length === 0) !==
+    (Object.keys(selectedNewValues).length === 0);
+  const showRecordedValueRows = Boolean(
+    selectedLog &&
+      selectedPresentation &&
+      selectedRecordedValueRows.length > 0 &&
+      (selectedPresentation.changeKind === 'create' ||
+        selectedPresentation.changeKind === 'delete' ||
+        hasSingleRecordedSnapshot),
+  );
 
   if (loading && logs.length === 0) return <PageSkeleton />;
 
@@ -1486,9 +1229,11 @@ export function AuditLogPage() {
             <div className="rounded-lg border border-border bg-primary/5 p-4">
               <div className="text-sm font-semibold text-foreground">Summary</div>
               <div className="mt-1 text-sm text-foreground">
-                {getLaymanSummary(selectedLog, resolvedEntity)}
+                {getLaymanSummary(selectedLog)}
               </div>
               <div className="mt-2 text-xs text-muted-foreground">
+                {selectedPresentation?.detail}
+                {selectedPresentation?.detail ? ' · ' : ''}
                 {formatTimestampWAT(selectedLog.created_at).full}
               </div>
             </div>
@@ -1506,12 +1251,12 @@ export function AuditLogPage() {
                   <span className="text-foreground font-medium">{formatRole(selectedLog.user_role)}</span>
                 </div>
                 <div className="flex justify-between gap-3">
-                  <span className="text-muted-foreground">Action</span>
+                  <span className="text-muted-foreground">Activity</span>
                   <span className="text-foreground font-medium">{getActionLabel(selectedLog)}</span>
                 </div>
                 <div className="flex justify-between gap-3">
                   <span className="text-muted-foreground">Affected Record</span>
-                  <span className="text-foreground font-medium">{getTargetDisplayName(selectedLog, resolvedEntity)}</span>
+                  <span className="text-foreground font-medium">{getTargetDisplayName(selectedLog)}</span>
                 </div>
               </div>
             </div>
@@ -1545,23 +1290,25 @@ export function AuditLogPage() {
 
             <div className="space-y-3">
               <div className="text-sm font-semibold text-foreground">
-                {String(selectedLog.action || '').toLowerCase() === 'create' ? 'Details Recorded' : 'Changes'}
+                {selectedPresentation?.certainty === 'legacy_uncertain'
+                  ? 'Recorded values — exact event uncertain'
+                  : showRecordedValueRows
+                    ? 'Recorded values'
+                    : 'Before-and-after changes'}
               </div>
-              {String(selectedLog.action || '').toLowerCase() === 'create' && getCreatedDetailRows(selectedLog).length > 0 ? (
+              {showRecordedValueRows ? (
                 <div className="rounded-lg border border-border divide-y divide-border">
-                  {getCreatedDetailRows(selectedLog).map((row) => (
+                  {selectedRecordedValueRows.map((row) => (
                     <div key={row.field} className="flex flex-col sm:flex-row sm:justify-between gap-1 px-4 py-3 text-sm">
                       <span className="text-muted-foreground">{row.label}</span>
                       <span className="text-foreground font-medium sm:text-right">{row.value}</span>
                     </div>
                   ))}
                 </div>
-              ) : getEventChangeRows(selectedLog, resolvedEntity).length === 0 ? (
+              ) : selectedChangeRows.length === 0 ? (
                 <div className="text-sm text-muted-foreground">
-                  {String(selectedLog.action || '').toLowerCase() === 'update' &&
-                  Object.keys(getCanonicalObject(selectedLog.new_values)).length > 0 &&
-                  Object.keys(getCanonicalObject(selectedLog.old_values)).length === 0
-                    ? 'Updated values were recorded, but the previous values were not. This event cannot confirm exactly what changed.'
+                  {selectedPresentation?.certainty === 'legacy_uncertain'
+                    ? 'No comparable values were recorded. The original audit details are retained below.'
                     : 'No before-and-after values were recorded for this event.'}
                 </div>
               ) : (
@@ -1570,13 +1317,17 @@ export function AuditLogPage() {
                     <table className="w-full min-w-[540px]">
                       <thead className="bg-muted/50 border-b border-border">
                         <tr>
-                          <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground">What changed</th>
+                          <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground">
+                            {selectedPresentation?.certainty === 'legacy_uncertain'
+                              ? 'Recorded field'
+                              : 'What changed'}
+                          </th>
                           <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground">Before</th>
                           <th className="px-4 py-3 text-left text-xs font-medium text-muted-foreground">After</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border">
-                        {getEventChangeRows(selectedLog, resolvedEntity).map((row) => (
+                        {selectedChangeRows.map((row) => (
                           <tr key={row.field} className="hover:bg-accent/50">
                             <td className="px-4 py-3 text-sm text-foreground font-medium">{row.label}</td>
                             <td className="px-4 py-3 text-sm text-muted-foreground">{row.before}</td>
@@ -1612,6 +1363,20 @@ export function AuditLogPage() {
                 <div className="flex justify-between gap-3 md:col-span-2">
                   <span className="text-muted-foreground">IP Address</span>
                   <span className="text-foreground font-medium">{formatIpAddress(selectedLog.ip_address)}</span>
+                </div>
+                <div className="flex justify-between gap-3 md:col-span-2">
+                  <span className="text-muted-foreground">Stored Event Type</span>
+                  <span className="text-foreground font-medium break-all">
+                    {selectedLog.event_type || 'Not recorded'}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-muted-foreground">Stored Action</span>
+                  <span className="text-foreground font-medium">{selectedLog.action || '-'}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-muted-foreground">Stored Entity</span>
+                  <span className="text-foreground font-medium">{selectedLog.entity || '-'}</span>
                 </div>
                 <div className="flex justify-between gap-3 md:col-span-2">
                   <span className="text-muted-foreground">Raw System Note</span>

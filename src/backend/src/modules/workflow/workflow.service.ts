@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
 import { DatabaseService } from '../../common/database/database.service';
 import { AuditService } from '../audit/audit.service';
-import { AuditAction } from '../audit/dto/audit.dto';
+import { AuditAction, AuditEventType } from '../audit/dto/audit.dto';
 import { NotificationsService } from '@modules/notifications/notifications.service';
 import { NotificationType, NotificationCategory, NotificationPriority } from '@modules/notifications/dto/notification.dto';
 
@@ -136,6 +136,11 @@ export class WorkflowService {
       entity: 'approval_request',
       entityId: requestId,
       description: `Workflow action: ${action} on request ${requestId}`,
+      eventType: action === 'approve'
+        ? AuditEventType.WORKFLOW_REQUEST_APPROVED
+        : action === 'reject'
+          ? AuditEventType.WORKFLOW_REQUEST_REJECTED
+          : AuditEventType.WORKFLOW_REQUEST_RETURNED,
       oldValues: { status: request.status, step: request.current_step },
       newValues: { action, comments }
     });

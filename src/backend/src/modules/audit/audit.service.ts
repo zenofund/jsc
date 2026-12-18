@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, InternalServerErrorException, Logger } from '@nestjs/common';
 import { DatabaseService } from '@common/database/database.service';
 import { sanitizeAuditValues } from '@common/utils/audit-sanitization';
 import { CreateAuditDto, AuditAction } from './dto/audit.dto';
@@ -32,8 +32,8 @@ export class AuditService {
       const audit = await this.databaseService.queryOne(
         `INSERT INTO audit_trail (
           user_id, action, entity, entity_id, description, 
-          old_values, new_values, ip_address
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+          event_type, old_values, new_values, ip_address
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         RETURNING *`,
         [
           dto.userId || null,
@@ -41,17 +41,27 @@ export class AuditService {
           dto.entity,
           dto.entityId || null,
           dto.description || null,
+          dto.eventType || null,
           dto.oldValues ? JSON.stringify(sanitizeAuditValues(dto.oldValues)) : null,
           dto.newValues ? JSON.stringify(sanitizeAuditValues(dto.newValues)) : null,
           dto.ipAddress || null,
         ],
       );
 
+      if (!audit) {
+        throw new Error('Audit insert returned no row');
+      }
+
       return audit;
     } catch (error) {
-      // Don't fail the main operation if audit logging fails
-      this.logger.error(`Failed to log audit trail: ${error.message}`);
-      return null;
+      const message = error instanceof Error ? error.message : String(error);
+      this.logger.error(
+        `Failed to persist audit trail entry: ${message}`,
+        error instanceof Error ? error.stack : undefined,
+      );
+      throw new InternalServerErrorException(
+        'The audit entry could not be persisted. The requested operation may already have completed.',
+      );
     }
   }
 

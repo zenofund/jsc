@@ -1,0 +1,2 @@
+ALTER TABLE audit_trail
+  ADD COLUMN IF NOT EXISTS event_type VARCHAR(100);

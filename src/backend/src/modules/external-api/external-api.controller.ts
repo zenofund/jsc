@@ -25,6 +25,8 @@ import {
 import { RolesGuard } from '@common/guards/roles.guard';
 import { Roles } from '@common/decorators/roles.decorator';
 import { Public } from '@common/decorators/public.decorator';
+import { AuditEvent } from '@common/decorators/audit-event.decorator';
+import { AuditAction, AuditEventType } from '@modules/audit/dto/audit.dto';
 
 // ==================== ADMIN ENDPOINTS (API Key Management) ====================
 
@@ -36,6 +38,12 @@ export class ApiKeyAdminController {
   constructor(private externalApiService: ExternalApiService) {}
 
   @Post()
+  @AuditEvent({
+    type: AuditEventType.EXTERNAL_API_KEY_CREATED,
+    action: AuditAction.CREATE,
+    entity: 'external_api_key',
+    captureSnapshots: false,
+  })
   @Roles('super_admin')
   @ApiOperation({ summary: 'Create new API key for external system' })
   @ApiResponse({ status: 201, description: 'API key created successfully' })
@@ -52,6 +60,12 @@ export class ApiKeyAdminController {
   }
 
   @Delete(':id')
+  @AuditEvent({
+    type: AuditEventType.EXTERNAL_API_KEY_REVOKED,
+    action: AuditAction.DELETE,
+    entity: 'external_api_key',
+    captureSnapshots: false,
+  })
   @Roles('super_admin')
   @ApiOperation({ summary: 'Revoke an API key' })
   @ApiResponse({ status: 200, description: 'API key revoked successfully' })
@@ -109,6 +123,11 @@ export class ExternalApiController {
 
   @Public()
   @Post('deductions')
+  @AuditEvent({
+    type: AuditEventType.EXTERNAL_DEDUCTION_CREATED,
+    action: AuditAction.CREATE,
+    entity: 'external_deduction',
+  })
   @ApiOperation({ summary: 'Create deduction for staff member' })
   @ApiHeader({ name: 'X-API-Key', description: 'API Key', required: true })
   @ApiResponse({ status: 201, description: 'Deduction created successfully' })
@@ -117,8 +136,10 @@ export class ExternalApiController {
   async createDeduction(
     @Headers() headers: any,
     @Body() dto: CreateExternalDeductionDto,
+    @Request() req,
   ) {
     const apiKey = await this.validateRequest(headers, 'write:deductions');
+    req.auditActor = { type: 'integration', id: apiKey.id, name: apiKey.name };
     return this.externalApiService.createExternalDeduction(dto, apiKey.id);
   }
 
@@ -135,13 +156,23 @@ export class ExternalApiController {
 
   @Public()
   @Delete('deductions/:id')
+  @AuditEvent({
+    type: AuditEventType.EXTERNAL_DEDUCTION_CANCELLED,
+    action: AuditAction.PROCESS,
+    entity: 'external_deduction',
+  })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Cancel pending deduction' })
   @ApiHeader({ name: 'X-API-Key', description: 'API Key', required: true })
   @ApiResponse({ status: 200, description: 'Deduction cancelled successfully' })
   @ApiResponse({ status: 400, description: 'Deduction already processed' })
-  async cancelDeduction(@Headers() headers: any, @Param('id') id: string) {
-    await this.validateRequest(headers, 'write:deductions');
+  async cancelDeduction(
+    @Headers() headers: any,
+    @Param('id') id: string,
+    @Request() req,
+  ) {
+    const apiKey = await this.validateRequest(headers, 'write:deductions');
+    req.auditActor = { type: 'integration', id: apiKey.id, name: apiKey.name };
     return this.externalApiService.cancelDeduction(id);
   }
 
@@ -161,6 +192,12 @@ export class ExternalApiController {
 
   @Public()
   @Post('webhooks')
+  @AuditEvent({
+    type: AuditEventType.EXTERNAL_WEBHOOK_CREATED,
+    action: AuditAction.CREATE,
+    entity: 'external_webhook',
+    captureSnapshots: false,
+  })
   @ApiOperation({ summary: 'Register webhook endpoint' })
   @ApiHeader({ name: 'X-API-Key', description: 'API Key', required: true })
   @ApiResponse({ status: 201, description: 'Webhook registered successfully' })

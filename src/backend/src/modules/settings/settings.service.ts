@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '@common/database/database.service';
 import { AuditService } from '../audit/audit.service';
-import { AuditAction } from '../audit/dto/audit.dto';
+import { AuditAction, AuditEventType } from '../audit/dto/audit.dto';
 
 @Injectable()
 export class SettingsService {
@@ -197,6 +197,7 @@ export class SettingsService {
       entity: 'system_settings',
       entityId: 'general_settings',
       description: 'Updated system settings',
+      eventType: AuditEventType.SYSTEM_SETTINGS_UPDATED,
       oldValues: oldSettings,
       newValues: value,
     });
@@ -256,6 +257,7 @@ export class SettingsService {
       entity: 'system_settings',
       entityId: 'tax_configuration',
       description: 'Updated tax configuration',
+      eventType: AuditEventType.TAX_CONFIGURATION_UPDATED,
       oldValues: oldConfig,
       newValues: updatedConfig,
     });

@@ -8,7 +8,7 @@ import { NotificationType, NotificationCategory, NotificationPriority } from '..
 import { ExternalApiService } from '../external-api/external-api.service';
 import { SalaryLookupService } from '../salary-structures/salary-lookup.service';
 import { AuditService } from '../audit/audit.service';
-import { AuditAction } from '../audit/dto/audit.dto';
+import { AuditAction, AuditEventType } from '../audit/dto/audit.dto';
 import { CooperativesService } from '../cooperatives/cooperatives.service';
 import { LoansService } from '../loans/loans.service';
 import { SettingsService } from '../settings/settings.service';
@@ -1693,6 +1693,7 @@ export class PayrollService {
       entity: 'payroll',
       entityId: batchId,
       description: `Approval Stage 1/${workflow.length} | Payroll | Submitted for approval | ${submitter?.full_name || 'Unknown user'}`,
+      eventType: AuditEventType.PAYROLL_SUBMITTED_FOR_APPROVAL,
       oldValues: { status: batch.status },
       newValues: { status: 'pending_review', current_approval_stage: 1 },
     });
@@ -1886,6 +1887,9 @@ export class PayrollService {
       entity: 'payroll',
       entityId: batchId,
       description: `Approval Stage ${currentStage}/${totalStages}${stageLabel} | Payroll | ${action === 'approved' ? 'Approved' : 'Rejected'} | ${user?.full_name || 'Unknown user'}`,
+      eventType: action === 'approved'
+        ? AuditEventType.PAYROLL_APPROVED
+        : AuditEventType.PAYROLL_REJECTED,
       oldValues: { status: batch.status, current_approval_stage: currentStage },
       newValues: {
         status: updatedBatchForAudit?.status,
@@ -2545,6 +2549,7 @@ export class PayrollService {
       entity: 'payroll_batch',
       entityId: id,
       description: `Executed payment for payroll batch ${id}`,
+      eventType: AuditEventType.PAYROLL_PAYMENT_EXECUTED,
       newValues: { payment_reference: reference, status: 'paid' },
     });
 

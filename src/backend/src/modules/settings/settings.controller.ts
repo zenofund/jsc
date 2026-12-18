@@ -3,6 +3,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth, ApiResponse } from '@nestjs/swagg
 import { SettingsService } from './settings.service';
 import { RolesGuard } from '@common/guards/roles.guard';
 import { Roles } from '@common/decorators/roles.decorator';
+import { SkipAudit } from '@common/decorators/skip-audit.decorator';
 
 const COOP_ONLY_KEYS = ['loan_management_enabled', 'cooperative_management_enabled'] as const;
 type CoopOnlyKey = typeof COOP_ONLY_KEYS[number];
@@ -31,6 +32,7 @@ export class SettingsController {
   }
 
   @Put()
+  @SkipAudit()
   @Roles('super_admin', 'policy_admin', 'coop_manager')
   @ApiOperation({ summary: 'Update system settings or policy workflow (Coop Manager may only toggle Cooperative modules)' })
   @ApiResponse({ status: 200, description: 'Settings updated successfully' })
@@ -66,6 +68,7 @@ export class SettingsController {
   }
 
   @Put('tax-configuration')
+  @SkipAudit()
   @Roles('policy_admin')
   @ApiOperation({ summary: 'Update tax configuration' })
   async updateTaxConfiguration(@Body() config: any, @Request() req) {

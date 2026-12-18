@@ -11,6 +11,8 @@ import { AddCooperativeMemberDto } from './dto/add-member.dto';
 import { RecordContributionDto } from './dto/record-contribution.dto';
 import { CooperativeMigrationImportDto } from './dto/migration-import.dto';
 import { SkipAudit } from '../../common/decorators/skip-audit.decorator';
+import { AuditEvent } from '@common/decorators/audit-event.decorator';
+import { AuditAction, AuditEventType } from '@modules/audit/dto/audit.dto';
 
 @ApiTags('Cooperatives')
 @ApiBearerAuth()
@@ -44,6 +46,12 @@ export class CooperativesController {
   }
 
   @Post('migration/import')
+  @AuditEvent({
+    type: AuditEventType.COOPERATIVE_MIGRATION_IMPORTED,
+    action: AuditAction.PROCESS,
+    entity: 'cooperative_import',
+    captureSnapshots: false,
+  })
   @ApiOperation({ summary: 'Batch import cooperative migration data' })
   importMigrationData(@Body() dto: CooperativeMigrationImportDto, @Request() req) {
     return this.cooperativesService.importMigrationData(dto, req.user.userId);
@@ -85,6 +93,11 @@ export class CooperativesController {
   }
 
   @Delete(':id')
+  @AuditEvent({
+    type: AuditEventType.COOPERATIVE_DELETED,
+    action: AuditAction.DELETE,
+    entity: 'cooperative',
+  })
   @ApiOperation({ summary: 'Delete cooperative' })
   deleteCooperative(@Param('id') id: string) {
     return this.cooperativesService.deleteCooperative(id);
@@ -122,6 +135,11 @@ export class CooperativesController {
   // ==================== CONTRIBUTIONS ====================
 
   @Post('contributions')
+  @AuditEvent({
+    type: AuditEventType.COOPERATIVE_CONTRIBUTION_RECORDED,
+    action: AuditAction.PROCESS,
+    entity: 'cooperative_contribution',
+  })
   @ApiOperation({ summary: 'Record a contribution' })
   recordContribution(@Body() dto: RecordContributionDto, @Request() req) {
     return this.cooperativesService.recordContribution(dto, req.user.userId);
@@ -144,6 +162,11 @@ export class CooperativesController {
   }
 
   @Delete('contributions/:id')
+  @AuditEvent({
+    type: AuditEventType.COOPERATIVE_CONTRIBUTION_DELETED,
+    action: AuditAction.DELETE,
+    entity: 'cooperative_contribution',
+  })
   @ApiOperation({ summary: 'Delete contribution' })
   deleteContribution(@Param('id') id: string, @Request() req) {
     return this.cooperativesService.deleteContribution(id, req.user.userId);
@@ -171,12 +194,23 @@ export class CooperativesController {
   }
 
   @Post('withdrawals')
+  @AuditEvent({
+    type: AuditEventType.COOPERATIVE_WITHDRAWAL_PROCESSED,
+    action: AuditAction.PROCESS,
+    entity: 'cooperative_contribution',
+  })
   @ApiOperation({ summary: 'Process withdrawal' })
   withdraw(@Body() dto: { memberId: string; amount: number; reason?: string }, @Request() req) {
     return this.cooperativesService.withdraw(dto, req.user.userId);
   }
 
   @Post(':id/dividends')
+  @AuditEvent({
+    type: AuditEventType.COOPERATIVE_DIVIDENDS_DISTRIBUTED,
+    action: AuditAction.PROCESS,
+    entity: 'cooperative',
+    captureSnapshots: false,
+  })
   @ApiOperation({ summary: 'Distribute dividends' })
   distributeDividends(@Param('id') id: string, @Body() dto: { totalAmount: number }, @Request() req) {
     return this.cooperativesService.distributeDividends(id, dto.totalAmount, req.user.userId);
@@ -200,6 +234,11 @@ export class CooperativesController {
   }
 
   @Delete('members/:id')
+  @AuditEvent({
+    type: AuditEventType.COOPERATIVE_MEMBERSHIP_REMOVED,
+    action: AuditAction.DELETE,
+    entity: 'cooperative_member',
+  })
   @ApiOperation({ summary: 'Delete member' })
   deleteMember(@Param('id') id: string) {
     return this.cooperativesService.deleteMember(id);

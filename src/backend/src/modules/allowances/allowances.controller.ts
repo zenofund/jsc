@@ -15,6 +15,8 @@ import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { AllowancesService } from './allowances.service';
 import { RolesGuard } from '@common/guards/roles.guard';
 import { Permissions } from '@common/decorators/permissions.decorator';
+import { AuditEvent } from '@common/decorators/audit-event.decorator';
+import { AuditAction, AuditEventType } from '@modules/audit/dto/audit.dto';
 
 @ApiTags('Allowances')
 @ApiBearerAuth()
@@ -26,6 +28,11 @@ export class AllowancesController {
   // ==================== GLOBAL ALLOWANCES ====================
 
   @Post('global')
+  @AuditEvent({
+    type: AuditEventType.GLOBAL_ALLOWANCE_CREATED,
+    action: AuditAction.CREATE,
+    entity: 'global_allowance',
+  })
   @Permissions('staff.allowance.catalog.create')
   @ApiOperation({ summary: 'Create global allowance' })
   createGlobalAllowance(@Body() dto: any, @Request() req) {
@@ -40,6 +47,11 @@ export class AllowancesController {
   }
 
   @Patch('global/:id')
+  @AuditEvent({
+    type: AuditEventType.GLOBAL_ALLOWANCE_UPDATED,
+    action: AuditAction.UPDATE,
+    entity: 'global_allowance',
+  })
   @Permissions('staff.allowance.catalog.update')
   @ApiOperation({ summary: 'Update global allowance' })
   updateGlobalAllowance(@Param('id') id: string, @Body() dto: any, @Request() req) {
@@ -47,6 +59,11 @@ export class AllowancesController {
   }
 
   @Delete('global/:id')
+  @AuditEvent({
+    type: AuditEventType.GLOBAL_ALLOWANCE_DELETED,
+    action: AuditAction.DELETE,
+    entity: 'global_allowance',
+  })
   @Permissions('staff.allowance.catalog.delete')
   @ApiOperation({ summary: 'Delete global allowance' })
   removeGlobalAllowance(@Param('id') id: string, @Request() req) {
@@ -56,6 +73,11 @@ export class AllowancesController {
   // ==================== STAFF-SPECIFIC ALLOWANCES ====================
 
   @Post('staff')
+  @AuditEvent({
+    type: AuditEventType.STAFF_ALLOWANCE_CREATED,
+    action: AuditAction.CREATE,
+    entity: 'staff_allowance',
+  })
   @Permissions('staff.allowance.create')
   @ApiOperation({ summary: 'Create staff-specific allowance' })
   createStaffAllowance(@Body() dto: any, @Request() req) {
@@ -77,6 +99,11 @@ export class AllowancesController {
   }
 
   @Patch('staff/bulk-status')
+  @AuditEvent({
+    type: AuditEventType.STAFF_ALLOWANCES_STATUS_UPDATED,
+    action: AuditAction.UPDATE,
+    entity: 'staff_allowance',
+  })
   @Permissions('staff.allowance.status.update')
   @ApiOperation({ summary: 'Bulk update status of staff allowances' })
   bulkUpdateStaffAllowanceStatus(@Body() body: { ids: string[], status: string }, @Request() req) {
@@ -84,6 +111,11 @@ export class AllowancesController {
   }
 
   @Patch('staff/:id')
+  @AuditEvent({
+    type: AuditEventType.STAFF_ALLOWANCE_UPDATED,
+    action: AuditAction.UPDATE,
+    entity: 'staff_allowance',
+  })
   @Permissions('staff.allowance.update')
   @ApiOperation({ summary: 'Update staff-specific allowance' })
   updateStaffAllowance(@Param('id') id: string, @Body() dto: any, @Request() req) {
@@ -97,6 +129,11 @@ export class AllowancesController {
   }
 
   @Delete('staff/:id')
+  @AuditEvent({
+    type: AuditEventType.STAFF_ALLOWANCE_DELETED,
+    action: AuditAction.DELETE,
+    entity: 'staff_allowance',
+  })
   @Permissions('staff.allowance.delete')
   @ApiOperation({ summary: 'Delete staff-specific allowance' })
   removeStaffAllowance(@Param('id') id: string, @Request() req) {

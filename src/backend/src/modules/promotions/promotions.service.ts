@@ -4,7 +4,7 @@ import { SalaryLookupService } from '../salary-structures/salary-lookup.service'
 import { NotificationsService } from '../notifications/notifications.service';
 import { NotificationCategory, NotificationPriority, NotificationType } from '../notifications/dto/notification.dto';
 import { AuditService } from '@modules/audit/audit.service';
-import { AuditAction } from '@modules/audit/dto/audit.dto';
+import { AuditAction, AuditEventType } from '@modules/audit/dto/audit.dto';
 import { PayeCalculatorService } from '@common/tax/paye-calculator.service';
 
 @Injectable()
@@ -918,6 +918,7 @@ export class PromotionsService {
       action: AuditAction.DELETE,
       entity: 'promotions',
       entityId: id,
+      eventType: AuditEventType.PROMOTION_DELETED,
       description: staffName
         ? `Deleted ${promotion.status} promotion for ${staffName}`
         : `Deleted ${promotion.status} promotion`,
@@ -1031,6 +1032,7 @@ export class PromotionsService {
       action: AuditAction.CREATE,
       entity: 'promotions',
       entityId: result.id,
+      eventType: AuditEventType.PROMOTION_CREATED,
       description: `Created promotion request for ${staffName} to Grade ${newGradeLevel} Step ${newStep}`,
       newValues: result,
     });
@@ -1108,10 +1110,11 @@ export class PromotionsService {
     
     await this.auditService.log({
       userId,
-      action: AuditAction.UPDATE,
+      action: AuditAction.APPROVE,
       entity: 'promotions',
       entityId: promotion.id,
       description: `Approved promotion for ${staffName}`,
+      eventType: AuditEventType.PROMOTION_APPROVED,
       oldValues: promotion,
       newValues: updatedPromotion,
     });
@@ -1174,12 +1177,13 @@ export class PromotionsService {
     
     await this.auditService.log({
       userId,
-      action: AuditAction.UPDATE,
+      action: AuditAction.REJECT,
       entity: 'promotions',
       entityId: promotion.id,
       description: rolledBack
         ? `Rejected promotion for ${staffName} and restored the previous grade/step`
         : `Rejected promotion for ${staffName}`,
+      eventType: AuditEventType.PROMOTION_REJECTED,
       oldValues: promotion,
       newValues: updatedPromotion,
     });

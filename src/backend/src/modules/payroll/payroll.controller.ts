@@ -18,6 +18,8 @@ import { ApprovePayrollDto } from './dto/approve-payroll.dto';
 import { RolesGuard } from '@common/guards/roles.guard';
 import { Permissions } from '@common/decorators/permissions.decorator';
 import { SkipAudit } from '../../common/decorators/skip-audit.decorator';
+import { AuditEvent } from '@common/decorators/audit-event.decorator';
+import { AuditAction, AuditEventType } from '@modules/audit/dto/audit.dto';
 
 @ApiTags('Payroll')
 @ApiBearerAuth()
@@ -27,6 +29,12 @@ export class PayrollController {
   constructor(private readonly payrollService: PayrollService) {}
 
   @Post('batches')
+  @AuditEvent({
+    type: AuditEventType.PAYROLL_BATCH_CREATED,
+    action: AuditAction.CREATE,
+    entity: 'payroll_batch',
+    captureSnapshots: false,
+  })
   @Permissions('payroll.batch.create')
   @ApiOperation({ summary: 'Create new payroll batch' })
   @ApiResponse({ status: 201, description: 'Payroll batch created successfully' })
@@ -35,6 +43,12 @@ export class PayrollController {
   }
 
   @Post('batches/:id/generate-lines')
+  @AuditEvent({
+    type: AuditEventType.PAYROLL_LINES_GENERATED,
+    action: AuditAction.PROCESS,
+    entity: 'payroll_batch',
+    captureSnapshots: false,
+  })
   @Permissions('payroll.batch.generate')
   @ApiOperation({ summary: 'Generate payroll lines for all eligible staff (BULK)' })
   @ApiResponse({ status: 200, description: 'Payroll lines generated successfully' })
@@ -64,6 +78,11 @@ export class PayrollController {
   }
 
   @Post('batches/:id/lock')
+  @AuditEvent({
+    type: AuditEventType.PAYROLL_BATCH_LOCKED,
+    action: AuditAction.PROCESS,
+    entity: 'payroll_batch',
+  })
   @Permissions('payroll.batch.lock')
   @ApiOperation({ summary: 'Lock approved payroll batch' })
   @ApiResponse({ status: 200, description: 'Batch locked successfully' })
@@ -141,6 +160,11 @@ export class PayrollController {
   }
 
   @Delete('batches/:id')
+  @AuditEvent({
+    type: AuditEventType.PAYROLL_BATCH_DELETED,
+    action: AuditAction.DELETE,
+    entity: 'payroll_batch',
+  })
   @Permissions('payroll.batch.delete')
   @ApiOperation({ summary: 'Delete draft payroll batch' })
   @ApiResponse({ status: 200, description: 'Batch deleted successfully' })
